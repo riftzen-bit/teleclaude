@@ -15,7 +15,7 @@ const mockSessionManager = {
   killSession: vi.fn(),
   listSessions: vi.fn().mockReturnValue([]),
   getChatSession: vi.fn().mockReturnValue(null),
-  createChatSession: vi.fn().mockReturnValue({ id: 100, sendPrompt: vi.fn() }),
+  createChatSession: vi.fn().mockReturnValue({ id: 100, sendPrompt: vi.fn(), kill: vi.fn() }),
 };
 
 const mockPairing = {
@@ -25,12 +25,20 @@ const mockPairing = {
   generateCode: vi.fn().mockReturnValue('ABC123'),
 };
 
+const mockUserProfile = {
+  isSetupComplete: vi.fn().mockReturnValue(true),
+  getProfile: vi.fn().mockReturnValue(null),
+  setProfile: vi.fn(),
+  deleteProfile: vi.fn(),
+  buildSystemPrompt: vi.fn().mockReturnValue('custom prompt'),
+};
+
 describe('Gateway', () => {
   let gateway: Gateway;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    gateway = new Gateway(mockSessionManager as any, mockPairing as any);
+    gateway = new Gateway(mockSessionManager as any, mockPairing as any, mockUserProfile as any);
   });
 
   it('should reject unpaired users for non-pair commands', async () => {
@@ -107,22 +115,26 @@ describe('Gateway', () => {
   });
 
   it('should route to auto-created chat session when no code session active', async () => {
-    mockSessionManager.getActiveSession.mockReturnValueOnce(null);
+    // getActiveSession called twice: once in setup gate, once in handlePrompt
+    mockSessionManager.getActiveSession.mockReturnValue(null);
     mockSessionManager.getChatSession.mockReturnValueOnce(null);
     mockSessionManager.createChatSession.mockReturnValueOnce({
       id: 100,
       sendPrompt: vi.fn(),
+      kill: vi.fn(),
     });
     const result = await gateway.handleMessage(123, 'xin chào');
+    mockSessionManager.getActiveSession.mockReturnValue({ id: 1, sendPrompt: vi.fn(), stop: vi.fn() }); // restore
     expect(result.type).toBe('text');
     expect(result.sessionId).toBe(100);
   });
 
   it('should reuse existing chat session for casual messages', async () => {
-    const chatSession = { id: 100, sendPrompt: vi.fn() };
-    mockSessionManager.getActiveSession.mockReturnValueOnce(null);
+    const chatSession = { id: 100, sendPrompt: vi.fn(), kill: vi.fn() };
+    mockSessionManager.getActiveSession.mockReturnValue(null);
     mockSessionManager.getChatSession.mockReturnValueOnce(chatSession);
     const result = await gateway.handleMessage(123, 'bạn khỏe không?');
+    mockSessionManager.getActiveSession.mockReturnValue({ id: 1, sendPrompt: vi.fn(), stop: vi.fn() }); // restore
     expect(chatSession.sendPrompt).toHaveBeenCalledWith('bạn khỏe không?');
     expect(mockSessionManager.createChatSession).not.toHaveBeenCalled();
   });
@@ -131,5 +143,43 @@ describe('Gateway', () => {
     const result = await gateway.handleMessage(123, 'fix the bug');
     expect(mockSessionManager.getActiveSession().sendPrompt).toHaveBeenCalledWith('fix the bug');
     expect(mockSessionManager.getChatSession).not.toHaveBeenCalled();
+  });
+
+  it('should require setup before chat (no code session)', async () => {
+    mockSessionManager.getActiveSession.mockReturnValueOnce(null);
+    mockUserProfile.isSetupComplete.mockReturnValueOnce(false);
+    const result = await gateway.handleMessage(123, 'hello');
+    expect(result.type).toBe('setup_required');
+  });
+
+  it('should allow /setup command', async () => {
+    const result = await gateway.handleMessage(123, '/setup Luna | cute and playful | Paul | anh/em | vi');
+    expect(mockUserProfile.setProfile).toHaveBeenCalledWith(123, expect.objectContaining({
+      botName: 'Luna',
+      userName: 'Paul',
+    }));
+    expect(result.type).toBe('text');
+  });
+
+  it('should pass custom system prompt to createChatSession', async () => {
+    mockSessionManager.getActiveSession.mockReturnValue(null);
+    mockSessionManager.getChatSession.mockReturnValueOnce(null);
+    mockSessionManager.createChatSession.mockReturnValueOnce({ id: 100, sendPrompt: vi.fn(), kill: vi.fn() });
+    mockUserProfile.buildSystemPrompt.mockReturnValueOnce('You are Luna...');
+    await gateway.handleMessage(123, 'xin chào');
+    mockSessionManager.getActiveSession.mockReturnValue({ id: 1, sendPrompt: vi.fn(), stop: vi.fn() }); // restore
+    expect(mockSessionManager.createChatSession).toHaveBeenCalledWith('You are Luna...');
+  });
+
+  it('should reject /setup with fewer than 5 parts', async () => {
+    const result = await gateway.handleMessage(123, '/setup Luna | cute | Paul');
+    expect(result.type).toBe('error');
+    expect(result.content).toContain('Usage');
+  });
+
+  it('should allow /setup from user without setup', async () => {
+    mockUserProfile.isSetupComplete.mockReturnValue(false);
+    const result = await gateway.handleMessage(123, '/setup Luna | cute | Paul | anh/em | vi');
+    expect(result.type).toBe('text');
   });
 });

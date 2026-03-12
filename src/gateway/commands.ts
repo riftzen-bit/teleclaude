@@ -1,7 +1,7 @@
 // src/gateway/commands.ts
 
 const VALID_COMMANDS = new Set([
-  'start', 'pair', 'unpair',
+  'start', 'pair', 'unpair', 'setup',
   'new', 'sessions', 'switch',
   'stop', 'kill', 'compact',
   'model', 'status', 'help',

@@ -19,6 +19,7 @@ function makeBotMock() {
     api: {
       sendMessage: vi.fn().mockResolvedValue({ message_id: 42, chat: { id: 100 } }),
       editMessageText: vi.fn().mockResolvedValue({}),
+      sendChatAction: vi.fn().mockResolvedValue(true),
     },
     _handlers: handlers,
     _triggerEvent: async (event: string, ctx: unknown) => {
@@ -41,7 +42,7 @@ function makeCtxMock(overrides: Record<string, unknown> = {}) {
     answerCallbackQuery: vi.fn().mockResolvedValue({}),
     editMessageReplyMarkup: vi.fn().mockResolvedValue({}),
     editMessageText: vi.fn().mockResolvedValue({}),
-    callbackQuery: { data: 'perm:s1:t1:allow' },
+    callbackQuery: { data: 'perm|s1|t1|allow' },
     ...overrides,
   };
 }
@@ -158,17 +159,46 @@ describe('setupHandlers', () => {
       await bot._triggerEvent('message:text', ctx2);
 
       sessionManager.emit('assistant-text', { sessionId: 1, data: 'streamed text' });
-      await vi.runAllTimersAsync();
+      await vi.advanceTimersByTimeAsync(600);
 
       expect(bot.api.sendMessage).toHaveBeenCalledWith(777, expect.any(String));
     });
 
-    it('sends a "thinking..." placeholder before prompt is handled', async () => {
+    it('sends typing indicator instead of thinking placeholder', async () => {
       gateway.handleMessage.mockResolvedValueOnce({ type: 'text', sessionId: 1, content: '' });
       const ctx = makeCtxMock();
       await bot._triggerEvent('message:text', ctx);
 
-      expect(bot.api.sendMessage).toHaveBeenCalledWith(100, '_Thinking\\.\\.\\._', { parse_mode: 'MarkdownV2' });
+      expect(bot.api.sendChatAction).toHaveBeenCalledWith(100, 'typing');
+      // Should NOT send a "Thinking..." text message
+      const thinkingCalls = bot.api.sendMessage.mock.calls.filter(
+        (c: unknown[]) => typeof c[1] === 'string' && c[1].includes('Thinking'),
+      );
+      expect(thinkingCalls).toHaveLength(0);
+    });
+
+    it('re-sends typing indicator every 4 seconds until result arrives', async () => {
+      gateway.handleMessage.mockResolvedValueOnce({ type: 'text', sessionId: 1, content: '' });
+      const ctx = makeCtxMock();
+      await bot._triggerEvent('message:text', ctx);
+
+      // Initial typing call
+      const initialCount = bot.api.sendChatAction.mock.calls.length;
+
+      // Advance 4 seconds — should re-send
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(bot.api.sendChatAction.mock.calls.length).toBe(initialCount + 1);
+
+      // Advance another 4 seconds — should re-send again
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(bot.api.sendChatAction.mock.calls.length).toBe(initialCount + 2);
+
+      // Result event stops the interval
+      sessionManager.emit('result', { sessionId: 1, data: { type: 'result', subtype: 'success', is_error: false, duration_ms: 1000, result: 'done', session_id: 'abc', total_cost_usd: 0.01 } });
+
+      const countAfterResult = bot.api.sendChatAction.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(bot.api.sendChatAction.mock.calls.length).toBe(countAfterResult);
     });
   });
 
@@ -180,7 +210,7 @@ describe('setupHandlers', () => {
     });
 
     it('answers and edits message on allow', async () => {
-      const ctx = makeCtxMock({ callbackQuery: { data: 'perm:s1:t1:allow' } });
+      const ctx = makeCtxMock({ callbackQuery: { data: 'perm|s1|t1|allow' } });
       await bot._triggerEvent('callback_query:data', ctx);
 
       expect(ctx.answerCallbackQuery).toHaveBeenCalledWith({ text: 'Allowed' });
@@ -188,7 +218,7 @@ describe('setupHandlers', () => {
     });
 
     it('answers and edits message on deny', async () => {
-      const ctx = makeCtxMock({ callbackQuery: { data: 'perm:s1:t1:deny' } });
+      const ctx = makeCtxMock({ callbackQuery: { data: 'perm|s1|t1|deny' } });
       await bot._triggerEvent('callback_query:data', ctx);
 
       expect(ctx.answerCallbackQuery).toHaveBeenCalledWith({ text: 'Denied' });
@@ -213,7 +243,7 @@ describe('setupHandlers', () => {
       await bot._triggerEvent('message:text', makeCtxMock({ chat: { id: 100 } }));
 
       sessionManager.emit('assistant-text', { sessionId: 1, data: 'Hello from Claude' });
-      await vi.runAllTimersAsync();
+      await vi.advanceTimersByTimeAsync(600);
 
       expect(bot.api.sendMessage).toHaveBeenCalledWith(100, 'Hello from Claude');
     });
@@ -224,11 +254,11 @@ describe('setupHandlers', () => {
 
       // Thinking placeholder sends message_id: 42
       sessionManager.emit('assistant-text', { sessionId: 1, data: 'Hello' });
-      await vi.runAllTimersAsync();
+      await vi.advanceTimersByTimeAsync(600);
 
       // Now the streaming message exists — next event should edit
       sessionManager.emit('assistant-text', { sessionId: 1, data: ' World' });
-      await vi.runAllTimersAsync();
+      await vi.advanceTimersByTimeAsync(600);
 
       expect(bot.api.editMessageText).toHaveBeenCalledWith(100, 42, 'Hello World');
     });
@@ -324,7 +354,7 @@ describe('setupHandlers', () => {
 
       // Accumulate some assistant text so there's a streaming message
       sessionManager.emit('assistant-text', { sessionId: 1, data: 'thinking...' });
-      await vi.runAllTimersAsync();
+      await vi.advanceTimersByTimeAsync(600);
 
       const resultData = {
         type: 'result', subtype: 'success', is_error: false,
@@ -340,7 +370,7 @@ describe('setupHandlers', () => {
       // After reset, next assistant-text should send a new message (not edit stale id)
       bot.api.sendMessage.mockResolvedValueOnce({ message_id: 200 });
       sessionManager.emit('assistant-text', { sessionId: 1, data: 'fresh start' });
-      await vi.runAllTimersAsync();
+      await vi.advanceTimersByTimeAsync(600);
 
       // Should call sendMessage for 'fresh start' since state was reset
       const sendCalls = bot.api.sendMessage.mock.calls;
@@ -355,6 +385,22 @@ describe('setupHandlers', () => {
       };
       sessionManager.emit('result', { sessionId: 1, data: resultData });
 
+      expect(formatter.formatResult).not.toHaveBeenCalled();
+    });
+
+    it('suppresses result message for chat sessions', async () => {
+      gateway.handleMessage.mockResolvedValueOnce({ type: 'text', sessionId: 1, content: '' });
+      await bot._triggerEvent('message:text', makeCtxMock({ chat: { id: 100 } }));
+
+      // Chat session ID = 100
+      sessionManager.getChatSession.mockReturnValue({ id: 100 });
+      const resultData = {
+        type: 'result', subtype: 'success', is_error: false,
+        duration_ms: 1000, result: 'done', session_id: 'abc', total_cost_usd: 0.01,
+      };
+      sessionManager.emit('result', { sessionId: 100, data: resultData });
+
+      // Should NOT format/send result for chat sessions
       expect(formatter.formatResult).not.toHaveBeenCalled();
     });
   });

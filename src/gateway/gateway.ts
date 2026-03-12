@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import * as nodePath from 'node:path';
 import { parseCommand } from './commands.js';
 import type { PairingManager } from './pairing.js';
+import type { UserProfileManager } from './user-profile.js';
 import type { GatewayResponse } from '../core/types.js';
 import type { Session } from '../core/session.js';
 import type { SessionManager } from '../core/session-manager.js';
@@ -14,6 +15,7 @@ export class Gateway {
   constructor(
     private sessionManager: SessionManager,
     private pairing: PairingManager,
+    private userProfile: UserProfileManager,
   ) {}
 
   isUserPaired(userId: number): boolean {
@@ -53,8 +55,13 @@ export class Gateway {
       return this.handleCommand(parsed.command, parsed.args, userId);
     }
 
+    // Setup gate for chat (code sessions bypass this)
+    if (!this.sessionManager.getActiveSession() && !this.userProfile.isSetupComplete(userId)) {
+      return { type: 'setup_required', sessionId: 0, content: 'You need to set up your bot first!\n\nUse: /setup <bot_name> | <personality> | <your_name> | <pronouns> | <language>\n\nExample:\n/setup Luna | cute, playful, uses emoji a lot | Paul | anh/em | vi' };
+    }
+
     // Forward as prompt
-    return this.handlePrompt(text);
+    return this.handlePrompt(text, userId);
   }
 
   private async handleCommand(command: string, args: string[], userId: number): Promise<GatewayResponse> {
@@ -160,6 +167,27 @@ export class Gateway {
         };
       }
 
+      case 'setup': {
+        const raw = args.join(' ');
+        const parts = raw.split('|').map((s) => s.trim());
+        if (parts.length < 5 || parts.some((p) => !p)) {
+          return { type: 'error', sessionId: 0, content: 'Usage: /setup <bot_name> | <personality> | <your_name> | <pronouns> | <language>\n\nExample:\n/setup Luna | cute, playful, uses emoji | Paul | anh/em | vi' };
+        }
+        this.userProfile.setProfile(userId, {
+          botName: parts[0],
+          botPersonality: parts[1],
+          userName: parts[2],
+          userPronouns: parts[3],
+          language: parts[4],
+        });
+        // Kill existing chat session so next message uses new personality
+        const existingChat = this.sessionManager.getChatSession();
+        if (existingChat) {
+          existingChat.kill();
+        }
+        return { type: 'text', sessionId: 0, content: `Setup complete! ${parts[0]} is ready to chat.\n\nBot: ${parts[0]}\nPersonality: ${parts[1]}\nYour name: ${parts[2]}\nPronouns: ${parts[3]}\nLanguage: ${parts[4]}\n\nSend any message to start chatting!` };
+      }
+
       case 'help':
         return {
           type: 'text',
@@ -167,6 +195,7 @@ export class Gateway {
           content: [
             'TeleClaude Commands',
             '',
+            '/setup <name>|<personality>|<your_name>|<pronouns>|<lang> - Set up bot personality',
             '/new <path> - Create session at directory',
             '/sessions - List active sessions',
             '/switch <id> - Switch active session',
@@ -187,7 +216,7 @@ export class Gateway {
     }
   }
 
-  private handlePrompt(text: string): GatewayResponse {
+  private handlePrompt(text: string, userId?: number): GatewayResponse {
     // Route to active code session if available
     const codeSession = this.sessionManager.getActiveSession();
     if (codeSession) {
@@ -199,8 +228,12 @@ export class Gateway {
       return { type: 'text', sessionId: codeSession.id, content: '' };
     }
 
-    // Fallback to chat session (auto-create if needed)
-    const chatSession = this.sessionManager.getChatSession() ?? this.sessionManager.createChatSession();
+    // Fallback to chat session — require setup if no profile exists
+    const customPrompt = userId ? this.userProfile.buildSystemPrompt(userId) : null;
+    if (!customPrompt && userId && !this.userProfile.isSetupComplete(userId)) {
+      return { type: 'setup_required', sessionId: 0, content: 'You need to set up your bot first!\n\nUse: /setup <bot_name> | <personality> | <your_name> | <pronouns> | <language>\n\nExample:\n/setup Luna | cute, playful, uses emoji a lot | Paul | anh/em | vi' };
+    }
+    const chatSession = this.sessionManager.getChatSession() ?? this.sessionManager.createChatSession(customPrompt ?? undefined);
     try {
       chatSession.sendPrompt(text);
     } catch (err: unknown) {

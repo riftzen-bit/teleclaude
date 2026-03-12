@@ -18,7 +18,7 @@ export interface SessionOptions {
   permissionMode?: string;
   extraArgs?: string[];
   sessionId?: string; // for resume
-  /** Must be a trusted, developer-controlled value — never pass user input here. */
+  /** Built from user profile fields (sanitized on input). Single-owner trust model. */
   systemPrompt?: string;
 }
 

@@ -64,7 +64,7 @@ export class SessionManager extends EventEmitter {
     return this.chatSession;
   }
 
-  createChatSession(): Session {
+  createChatSession(customPrompt?: string): Session {
     // Rate-limit respawning after crashes
     const now = Date.now();
     this.chatCrashTimes = this.chatCrashTimes.filter((t) => now - t < CHAT_CRASH_WINDOW_MS);
@@ -78,7 +78,7 @@ export class SessionManager extends EventEmitter {
       cwd: os.homedir(),
       model: this.options.defaultModel,
       permissionMode: 'plan',
-      systemPrompt: this.options.chatSystemPrompt,
+      systemPrompt: customPrompt ?? this.options.chatSystemPrompt,
     });
 
     session.start();
@@ -92,8 +92,8 @@ export class SessionManager extends EventEmitter {
     }
 
     session.once('exit', (code) => {
+      session.removeAllListeners();
       if (this.chatSession === session) {
-        session.removeAllListeners();
         this.chatSession = null;
         if (code !== 0 && code !== null) {
           this.chatCrashTimes.push(Date.now());

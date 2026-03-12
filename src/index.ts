@@ -4,6 +4,7 @@ import { createLogger } from './logger.js';
 import { SessionManager } from './core/session-manager.js';
 import { PairingManager } from './gateway/pairing.js';
 import { Gateway } from './gateway/gateway.js';
+import { UserProfileManager } from './gateway/user-profile.js';
 import { createTelegramBot } from './channels/telegram/bot.js';
 import { CHAT_SYSTEM_PROMPT } from './core/chat-prompt.js';
 
@@ -22,7 +23,8 @@ async function main() {
   });
 
   const pairing = new PairingManager(config.security.dataDir, config.security.pairingTTL);
-  const gateway = new Gateway(sessionManager, pairing);
+  const userProfile = new UserProfileManager(config.security.dataDir);
+  const gateway = new Gateway(sessionManager, pairing, userProfile);
 
   const bot = createTelegramBot({
     token: config.telegram.botToken,

@@ -5,12 +5,15 @@ interface InlineKeyboardMarkup {
   inline_keyboard: Array<Array<{ text: string; callback_data: string }>>;
 }
 
+// Use | as separator since toolId may contain colons (e.g. UUID format)
+const SEP = '|';
+
 export function buildPermissionKeyboard(sessionId: string, toolId: string): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
       [
-        { text: '✅ Allow', callback_data: `perm:${sessionId}:${toolId}:allow` },
-        { text: '❌ Deny', callback_data: `perm:${sessionId}:${toolId}:deny` },
+        { text: '✅ Allow', callback_data: `perm${SEP}${sessionId}${SEP}${toolId}${SEP}allow` },
+        { text: '❌ Deny', callback_data: `perm${SEP}${sessionId}${SEP}${toolId}${SEP}deny` },
       ],
     ],
   };
@@ -23,9 +26,25 @@ export interface CallbackData {
 }
 
 export function parseCallbackData(data: string): CallbackData | null {
-  const parts = data.split(':');
-  if (parts.length !== 4 || parts[0] !== 'perm') return null;
-  const action = parts[3];
+  // Split with limit: prefix|sessionId|toolId|action
+  // toolId may contain the separator, so split from both ends
+  const firstSep = data.indexOf(SEP);
+  if (firstSep === -1) return null;
+  const prefix = data.slice(0, firstSep);
+  if (prefix !== 'perm') return null;
+
+  const lastSep = data.lastIndexOf(SEP);
+  if (lastSep === firstSep) return null;
+  const action = data.slice(lastSep + 1);
   if (action !== 'allow' && action !== 'deny') return null;
-  return { sessionId: parts[1], toolId: parts[2], action };
+
+  const middle = data.slice(firstSep + 1, lastSep);
+  const midSep = middle.indexOf(SEP);
+  if (midSep === -1) return null;
+
+  const sessionId = middle.slice(0, midSep);
+  const toolId = middle.slice(midSep + 1);
+  if (!sessionId || !toolId) return null;
+
+  return { sessionId, toolId, action };
 }

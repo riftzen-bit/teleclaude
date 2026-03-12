@@ -8,7 +8,6 @@ import type { ToolUseContent, ResultEvent } from '../../core/types.js';
 import { parseCallbackData } from './keyboard.js';
 
 const THROTTLE_MS = 500;
-const THINKING_TEXT = '_Thinking\\.\\.\\._';
 
 export function setupHandlers(
   bot: Bot,
@@ -22,12 +21,29 @@ export function setupHandlers(
   let streamingMsgId: number | null = null;
   let accumulatedText = '';
   let flushTimer: ReturnType<typeof setTimeout> | null = null;
+  let typingInterval: ReturnType<typeof setInterval> | null = null;
+
+  function stopTypingIndicator(): void {
+    if (typingInterval !== null) {
+      clearInterval(typingInterval);
+      typingInterval = null;
+    }
+  }
+
+  function startTypingIndicator(chatId: number): void {
+    stopTypingIndicator();
+    bot.api.sendChatAction(chatId, 'typing').catch(() => {});
+    typingInterval = setInterval(() => {
+      bot.api.sendChatAction(chatId, 'typing').catch(() => {});
+    }, 4000);
+  }
 
   function resetStreamingState(): void {
     if (flushTimer !== null) {
       clearTimeout(flushTimer);
       flushTimer = null;
     }
+    stopTypingIndicator();
     streamingMsgId = null;
     accumulatedText = '';
   }
@@ -82,12 +98,9 @@ export function setupHandlers(
         });
       }
     } else {
-      // Empty response means a prompt was forwarded — send thinking placeholder.
-      // The placeholder is a separate message; the streaming text accumulates in its own message.
+      // Empty response means a prompt was forwarded — show typing indicator
       resetStreamingState();
-      bot.api.sendMessage(activeChatId, THINKING_TEXT, { parse_mode: 'MarkdownV2' }).catch((err) => {
-        logger.error({ error: err }, 'Failed to send thinking placeholder');
-      });
+      startTypingIndicator(activeChatId);
     }
   });
 
@@ -125,6 +138,11 @@ export function setupHandlers(
     return !!chatSession && chatSession.id === sessionId;
   }
 
+  function isChatSession(sessionId: number): boolean {
+    const chatSession = sessionManager.getChatSession();
+    return !!chatSession && chatSession.id === sessionId;
+  }
+
   // Set up session event forwarding
   sessionManager.on('assistant-text', ({ sessionId, data }: { sessionId: number; data: unknown }) => {
     if (!activeChatId || !isRelevantSession(sessionId)) return;
@@ -139,6 +157,7 @@ export function setupHandlers(
 
   sessionManager.on('tool-use', ({ sessionId, data }: { sessionId: number; data: unknown }) => {
     if (!activeChatId || !isRelevantSession(sessionId)) return;
+    if (isChatSession(sessionId)) return; // suppress tool-use for chat sessions
     logger.debug({ sessionId }, 'Tool use event');
 
     const chatId = activeChatId;
@@ -150,12 +169,15 @@ export function setupHandlers(
 
   sessionManager.on('result', ({ sessionId, data }: { sessionId: number; data: unknown }) => {
     if (!activeChatId || !isRelevantSession(sessionId)) return;
-    logger.debug({ sessionId }, 'Result event');
 
-    const chatId = activeChatId;
-    const formatted = formatter.formatResult(data as ResultEvent);
     resetStreamingState();
 
+    // Suppress "Done (X.Xs, $Y.YY)" for chat sessions — just reset state
+    if (isChatSession(sessionId)) return;
+
+    logger.debug({ sessionId }, 'Result event');
+    const chatId = activeChatId;
+    const formatted = formatter.formatResult(data as ResultEvent);
     bot.api.sendMessage(chatId, formatted).catch((err) => {
       logger.error({ error: err }, 'Failed to send result message');
     });

@@ -104,7 +104,7 @@ export interface GatewayMessage {
 }
 
 export interface GatewayResponse {
-  type: 'text' | 'tool-use' | 'permission-request' | 'error' | 'complete' | 'status';
+  type: 'text' | 'tool-use' | 'permission-request' | 'error' | 'complete' | 'status' | 'setup_required';
   sessionId: number;
   content: string;
   data?: Record<string, unknown>;

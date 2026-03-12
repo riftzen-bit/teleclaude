@@ -30,6 +30,7 @@ const { fsStore, mockFns, lastProc } = vi.hoisted(() => {
     existsSync: vi.fn((filePath: unknown) => String(filePath) in fsStore),
     unlinkSync: vi.fn((filePath: unknown) => { delete fsStore[String(filePath)]; }),
     mkdirSync: vi.fn(),
+    readdirSync: vi.fn(() => []),
     statSync: vi.fn((filePath: unknown) => {
       const p = String(filePath);
       if (p.startsWith('/tmp')) return { isDirectory: () => true };
@@ -84,6 +85,7 @@ vi.mock('node:fs', () => mockFns);
 import { Gateway } from '../../src/gateway/gateway.js';
 import { SessionManager } from '../../src/core/session-manager.js';
 import { PairingManager } from '../../src/gateway/pairing.js';
+import { UserProfileManager } from '../../src/gateway/user-profile.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -99,8 +101,9 @@ function buildStack() {
     permissionMode: 'default',
   });
   const pairing = new PairingManager(DATA_DIR, 300);
-  const gateway = new Gateway(sessionManager, pairing);
-  return { sessionManager, pairing, gateway };
+  const userProfile = new UserProfileManager(DATA_DIR);
+  const gateway = new Gateway(sessionManager, pairing, userProfile);
+  return { sessionManager, pairing, userProfile, gateway };
 }
 
 /** Generate a code and immediately validate it so the user becomes paired. */
@@ -173,6 +176,8 @@ describe('Integration: full end-to-end flows', () => {
     mockFns.writeFileSync.mockImplementation((filePath: unknown, data: unknown) => {
       fsStore[String(filePath)] = String(data);
     });
+
+    mockFns.readdirSync.mockImplementation(() => []);
 
     mockFns.unlinkSync.mockImplementation((filePath: unknown) => {
       delete fsStore[String(filePath)];
@@ -570,8 +575,9 @@ describe('Integration: full end-to-end flows', () => {
     });
 
     it('prompt routes to chat session when no active code session exists', async () => {
-      const { pairing, gateway } = buildStack();
+      const { pairing, gateway, userProfile } = buildStack();
       doPairing(pairing, USER_ID);
+      userProfile.setProfile(USER_ID, { botName: 'Luna', botPersonality: 'cute', userName: 'Paul', userPronouns: 'anh/em', language: 'vi' });
 
       const result = await gateway.handleMessage(USER_ID, 'xin chào bạn');
       expect(result.type).toBe('text');
@@ -595,7 +601,8 @@ describe('Integration: full end-to-end flows', () => {
     it('max sessions limit prevents creating more sessions than allowed', async () => {
       const sessionManager = new SessionManager({ maxSessions: 1, defaultModel: 'sonnet' });
       const pairing = new PairingManager(DATA_DIR, 300);
-      const gateway = new Gateway(sessionManager, pairing);
+      const userProfile = new UserProfileManager(DATA_DIR);
+      const gateway = new Gateway(sessionManager, pairing, userProfile);
       doPairing(pairing, USER_ID);
 
       await gateway.handleMessage(USER_ID, '/new /tmp/alpha');

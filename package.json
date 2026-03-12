@@ -8,6 +8,7 @@
   },
   "scripts": {
     "build": "tsup src/index.ts bin/teleclaude.ts --format esm --dts",
+    "start": "node dist/src/index.js",
     "dev": "tsx bin/teleclaude.ts start",
     "test": "vitest run",
     "test:watch": "vitest",

@@ -7,6 +7,7 @@ export interface StreamParserOptions {
 }
 
 export class StreamParser extends EventEmitter {
+  private static readonly MAX_BUFFER = 10 * 1024 * 1024; // 10MB
   private buffer = '';
   private filterHooks: boolean;
 
@@ -17,6 +18,11 @@ export class StreamParser extends EventEmitter {
 
   feed(chunk: string): void {
     this.buffer += chunk;
+    if (this.buffer.length > StreamParser.MAX_BUFFER) {
+      this.emit('error', new Error('Stream buffer overflow'));
+      this.buffer = '';
+      return;
+    }
     const lines = this.buffer.split('\n');
     // Keep the last incomplete line in the buffer
     this.buffer = lines.pop() ?? '';

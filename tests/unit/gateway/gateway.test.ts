@@ -56,10 +56,14 @@ describe('Gateway', () => {
   });
 
   it('should handle /new command', async () => {
-    const result = await gateway.handleMessage(123, '/new ~/Projects/myapp');
-    expect(mockSessionManager.createSession).toHaveBeenCalledWith(
-      expect.stringContaining('Projects/myapp'),
-    );
+    const result = await gateway.handleMessage(123, '/new /tmp');
+    expect(mockSessionManager.createSession).toHaveBeenCalledWith('/tmp');
+  });
+
+  it('should reject /new with non-existent directory', async () => {
+    const result = await gateway.handleMessage(123, '/new /nonexistent/path');
+    expect(result.type).toBe('error');
+    expect(result.content).toContain('does not exist');
   });
 
   it('should handle /stop command', async () => {

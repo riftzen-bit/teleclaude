@@ -128,6 +128,65 @@ describe('Session', () => {
     expect(crashes).toEqual([1]);
   });
 
+  it('should throw when sendPrompt is called while busy', () => {
+    const session = new Session({ id: 1, cwd: '/tmp', model: 'sonnet' });
+    session.start();
+    session.sendPrompt('first prompt');
+
+    expect(() => session.sendPrompt('second prompt')).toThrow(
+      'Session is busy. Use /stop to cancel or wait for completion.'
+    );
+  });
+
+  it('should emit exit event on clean exit (code 0)', () => {
+    const session = new Session({ id: 1, cwd: '/tmp', model: 'sonnet' });
+    const exitCodes: (number | null)[] = [];
+    session.on('exit', (code) => exitCodes.push(code));
+    session.start();
+
+    mockProc.emit('exit', 0, null);
+
+    expect(exitCodes).toEqual([0]);
+    expect(session.state).toBe(SessionState.Idle);
+  });
+
+  it('should emit exit event on crash (non-zero code)', () => {
+    const session = new Session({ id: 1, cwd: '/tmp', model: 'sonnet' });
+    const exitCodes: (number | null)[] = [];
+    session.on('exit', (code) => exitCodes.push(code));
+    session.start();
+
+    mockProc.emit('exit', 1, null);
+
+    expect(exitCodes).toEqual([1]);
+    expect(session.state).toBe(SessionState.Crashed);
+  });
+
+  it('should not emit crashed when killed via kill()', () => {
+    const session = new Session({ id: 1, cwd: '/tmp', model: 'sonnet' });
+    const crashes: number[] = [];
+    session.on('crashed', (code) => crashes.push(code));
+    session.start();
+    session.kill();
+
+    // Simulate the SIGKILL causing exit with non-zero code
+    mockProc.emit('exit', 1, null);
+
+    expect(crashes).toHaveLength(0);
+  });
+
+  it('should still emit exit event after kill()', () => {
+    const session = new Session({ id: 1, cwd: '/tmp', model: 'sonnet' });
+    const exitCodes: (number | null)[] = [];
+    session.on('exit', (code) => exitCodes.push(code));
+    session.start();
+    session.kill();
+
+    mockProc.emit('exit', 1, null);
+
+    expect(exitCodes).toEqual([1]);
+  });
+
   it('should stop process with SIGINT', () => {
     const session = new Session({ id: 1, cwd: '/tmp', model: 'sonnet' });
     session.start();

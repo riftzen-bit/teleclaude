@@ -1,24 +1,12 @@
 // src/gateway/gateway.ts
 import * as os from 'node:os';
+import * as fs from 'node:fs';
+import * as nodePath from 'node:path';
 import { parseCommand } from './commands.js';
 import type { PairingManager } from './pairing.js';
 import type { GatewayResponse } from '../core/types.js';
-
-// Interface for session manager - defined here until session-manager module exists
-interface Session {
-  id: number;
-  sendPrompt(text: string): void;
-  stop(): void;
-  getInfo(): { id: number; cwd: string; state: string; model: string };
-}
-
-interface SessionManager {
-  createSession(cwd: string): Session;
-  getActiveSession(): Session | null;
-  switchSession(id: number): void;
-  killSession(id: number): void;
-  listSessions(): { id: number; cwd: string; state: string; model: string }[];
-}
+import type { Session } from '../core/session.js';
+import type { SessionManager } from '../core/session-manager.js';
 
 const UNAUTHENTICATED_COMMANDS = new Set(['start', 'pair', 'help']);
 
@@ -27,6 +15,10 @@ export class Gateway {
     private sessionManager: SessionManager,
     private pairing: PairingManager,
   ) {}
+
+  isUserPaired(userId: number): boolean {
+    return this.pairing.isPaired(userId);
+  }
 
   async handleMessage(userId: number, text: string): Promise<GatewayResponse> {
     const parsed = parseCommand(text);
@@ -58,8 +50,8 @@ export class Gateway {
           const ok = this.pairing.validateCode(args[0], userId);
           if (ok) return { type: 'text', sessionId: 0, content: 'Paired successfully! Use /new <path> to start a session.' };
           return { type: 'error', sessionId: 0, content: 'Invalid or expired pairing code.' };
-        } catch (err: any) {
-          return { type: 'error', sessionId: 0, content: err.message };
+        } catch (err: unknown) {
+          return { type: 'error', sessionId: 0, content: err instanceof Error ? err.message : String(err) };
         }
       }
 
@@ -69,12 +61,20 @@ export class Gateway {
 
       case 'new': {
         if (!args[0]) return { type: 'error', sessionId: 0, content: 'Usage: /new <directory_path>' };
-        const cwd = args[0].replace('~', os.homedir());
+        const cwd = nodePath.resolve(args[0].replace('~', os.homedir()));
+        try {
+          const stat = fs.statSync(cwd);
+          if (!stat.isDirectory()) {
+            return { type: 'error', sessionId: 0, content: 'Path is not a directory.' };
+          }
+        } catch {
+          return { type: 'error', sessionId: 0, content: 'Directory does not exist.' };
+        }
         try {
           const session = this.sessionManager.createSession(cwd);
           return { type: 'text', sessionId: session.id, content: `Session #${session.id} created at \`${cwd}\`` };
-        } catch (err: any) {
-          return { type: 'error', sessionId: 0, content: err.message };
+        } catch (err: unknown) {
+          return { type: 'error', sessionId: 0, content: err instanceof Error ? err.message : String(err) };
         }
       }
 
@@ -96,8 +96,8 @@ export class Gateway {
         try {
           this.sessionManager.switchSession(id);
           return { type: 'text', sessionId: id, content: `Switched to session #${id}` };
-        } catch (err: any) {
-          return { type: 'error', sessionId: 0, content: err.message };
+        } catch (err: unknown) {
+          return { type: 'error', sessionId: 0, content: err instanceof Error ? err.message : String(err) };
         }
       }
 
@@ -114,8 +114,8 @@ export class Gateway {
         try {
           this.sessionManager.killSession(killId);
           return { type: 'text', sessionId: 0, content: `Session #${killId} killed.` };
-        } catch (err: any) {
-          return { type: 'error', sessionId: 0, content: err.message };
+        } catch (err: unknown) {
+          return { type: 'error', sessionId: 0, content: err instanceof Error ? err.message : String(err) };
         }
       }
 

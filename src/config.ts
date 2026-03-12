@@ -6,7 +6,7 @@ import { z } from 'zod';
 
 const ClaudeSchema = z.object({
   defaultModel: z.string().default('sonnet'),
-  permissionMode: z.string().default('default'),
+  permissionMode: z.enum(['default', 'acceptEdits', 'plan']).default('default'),
   maxSessions: z.number().int().min(1).max(20).default(5),
   extraArgs: z.array(z.string()).default([]),
 });
@@ -25,6 +25,20 @@ const ConfigSchema = z.object({
 });
 
 export type TeleClaudeConfig = z.infer<typeof ConfigSchema>;
+
+export function loadDataDir(): string {
+  const home = os.homedir();
+  const configPath = path.join(home, '.teleclaude', 'config.json');
+
+  let fileConfig: Record<string, unknown> = {};
+  if (fs.existsSync(configPath)) {
+    const raw = fs.readFileSync(configPath, 'utf-8');
+    fileConfig = JSON.parse(raw);
+  }
+
+  const raw = SecuritySchema.parse((fileConfig as { security?: unknown }).security ?? {});
+  return raw.dataDir.replace('~', home);
+}
 
 export function loadConfig(): TeleClaudeConfig {
   const home = os.homedir();

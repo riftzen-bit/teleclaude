@@ -39,7 +39,7 @@ export class SessionManager extends EventEmitter {
     this.sessions.set(id, session);
 
     // Forward session events with session id
-    for (const event of ['assistant-text', 'tool-use', 'result', 'crashed', 'raw-event'] as const) {
+    for (const event of ['assistant-text', 'tool-use', 'result', 'crashed', 'exit', 'raw-event'] as const) {
       session.on(event, (data: unknown) => {
         this.emit(event, { sessionId: id, data });
       });
@@ -111,7 +111,7 @@ export class SessionManager extends EventEmitter {
       }
 
       for (const session of sessions) {
-        session.once('crashed', () => {
+        session.once('exit', () => {
           remaining--;
           if (remaining <= 0) {
             clearTimeout(timeout);

@@ -18,10 +18,23 @@ export class PairingManager {
   private ttl: number;
   private attempts = new Map<number, { count: number; resetAt: number }>();
   private currentCode: string | null = null;
+  private validating = false;
+  private pairedUserId: number | null = null;
 
   constructor(dataDir: string, ttlSeconds: number) {
     this.dataDir = dataDir;
     this.ttl = ttlSeconds * 1000;
+    this.loadPairedUser();
+  }
+
+  private loadPairedUser(): void {
+    try {
+      const content = fs.readFileSync(path.join(this.dataDir, 'paired.json'), 'utf-8');
+      const data: PairedUser = JSON.parse(content);
+      this.pairedUserId = data.telegramUserId;
+    } catch {
+      this.pairedUserId = null;
+    }
   }
 
   generateCode(): string {
@@ -47,52 +60,51 @@ export class PairingManager {
   }
 
   validateCode(code: string, telegramUserId: number): boolean {
-    this.checkRateLimit(telegramUserId);
+    if (this.validating) return false;
+    this.validating = true;
+    try {
+      this.checkRateLimit(telegramUserId);
 
-    const pendingPath = path.join(this.dataDir, 'pending-pairing.json');
-    if (!fs.existsSync(pendingPath)) return false;
+      const pendingPath = path.join(this.dataDir, 'pending-pairing.json');
+      if (!fs.existsSync(pendingPath)) return false;
 
-    const raw = fs.readFileSync(pendingPath, 'utf-8');
-    const pending: PendingPairing = JSON.parse(raw);
+      const raw = fs.readFileSync(pendingPath, 'utf-8');
+      const pending: PendingPairing = JSON.parse(raw);
 
-    if (Date.now() > pending.expiresAt) return false;
-    if (code.toUpperCase() !== pending.code) return false;
+      if (Date.now() > pending.expiresAt) return false;
+      if (code.toUpperCase() !== pending.code) return false;
 
-    // Success - save pairing
-    const paired: PairedUser = {
-      telegramUserId,
-      pairedAt: Date.now(),
-    };
+      // Success - save pairing
+      const paired: PairedUser = {
+        telegramUserId,
+        pairedAt: Date.now(),
+      };
 
-    fs.writeFileSync(
-      path.join(this.dataDir, 'paired.json'),
-      JSON.stringify(paired),
-      'utf-8',
-    );
+      fs.writeFileSync(
+        path.join(this.dataDir, 'paired.json'),
+        JSON.stringify(paired),
+        'utf-8',
+      );
 
-    // Clean up pending
-    try { fs.unlinkSync(pendingPath); } catch {}
+      // Clean up pending
+      try { fs.unlinkSync(pendingPath); } catch {}
 
-    return true;
+      this.pairedUserId = telegramUserId;
+      return true;
+    } finally {
+      this.validating = false;
+    }
   }
 
   isPaired(telegramUserId: number): boolean {
-    const pairedPath = path.join(this.dataDir, 'paired.json');
-    if (!fs.existsSync(pairedPath)) return false;
-
-    try {
-      const raw = fs.readFileSync(pairedPath, 'utf-8');
-      const paired: PairedUser = JSON.parse(raw);
-      return paired.telegramUserId === telegramUserId;
-    } catch {
-      return false;
-    }
+    return this.pairedUserId === telegramUserId;
   }
 
   unpair(): void {
     try {
       fs.unlinkSync(path.join(this.dataDir, 'paired.json'));
     } catch {}
+    this.pairedUserId = null;
   }
 
   private checkRateLimit(userId: number): void {

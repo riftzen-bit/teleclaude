@@ -20,7 +20,7 @@ vi.mock('../../../src/core/session.js', () => {
       this.model = opts.model;
     }
     start() {}
-    stop() { this.state = 'idle'; queueMicrotask(() => this.emit('crashed')); }
+    stop() { this.state = 'idle'; queueMicrotask(() => this.emit('exit', 0)); }
     kill() { this.state = 'idle'; }
     sendPrompt(p: string) { this.state = 'busy'; }
     getInfo() {
@@ -100,5 +100,16 @@ describe('SessionManager', () => {
     manager.createSession('/tmp/b');
     await manager.shutdownAll();
     expect(manager.listSessions()).toHaveLength(0);
+  });
+
+  it('should forward exit event from sessions with session id', () => {
+    const session = manager.createSession('/tmp/a');
+    const exitEvents: any[] = [];
+    manager.on('exit', (payload) => exitEvents.push(payload));
+
+    (session as any).emit('exit', 0);
+
+    expect(exitEvents).toHaveLength(1);
+    expect(exitEvents[0]).toEqual({ sessionId: 1, data: 0 });
   });
 });

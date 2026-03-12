@@ -1,22 +1,5 @@
 // src/channels/telegram/formatter.ts
-
-// Inline types until src/core/types.ts exists
-interface ToolUseContent {
-  type: 'tool_use';
-  id: string;
-  name: string;
-  input: Record<string, unknown>;
-}
-
-interface ResultEvent {
-  type: 'result';
-  subtype: 'success' | 'error';
-  is_error: boolean;
-  duration_ms: number;
-  result: string;
-  session_id: string;
-  total_cost_usd: number;
-}
+import type { ToolUseContent, ResultEvent } from '../../core/types.js';
 
 const TELEGRAM_MAX_LENGTH = 4096;
 

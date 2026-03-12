@@ -88,11 +88,14 @@ describe('PairingManager', () => {
   });
 
   it('should check if user is paired', () => {
+    const code = pairing.generateCode();
     vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify({
-      telegramUserId: 789,
-      pairedAt: Date.now(),
+      code,
+      expiresAt: Date.now() + 300000,
     }));
+
+    pairing.validateCode(code, 789);
 
     expect(pairing.isPaired(789)).toBe(true);
     expect(pairing.isPaired(999)).toBe(false);

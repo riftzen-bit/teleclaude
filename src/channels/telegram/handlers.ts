@@ -4,7 +4,11 @@ import type { Gateway } from '../../gateway/gateway.js';
 import type { SessionManager } from '../../core/session-manager.js';
 import type { TelegramFormatter } from './formatter.js';
 import type { Logger } from '../../logger.js';
+import type { ToolUseContent, ResultEvent } from '../../core/types.js';
 import { parseCallbackData } from './keyboard.js';
+
+const THROTTLE_MS = 500;
+const THINKING_TEXT = '_Thinking\\.\\.\\._';
 
 export function setupHandlers(
   bot: Bot,
@@ -13,10 +17,58 @@ export function setupHandlers(
   formatter: TelegramFormatter,
   logger: Logger,
 ): void {
+  // Streaming state — tracks the active user chat for out-of-band event delivery
+  let activeChatId: number | null = null;
+  let streamingMsgId: number | null = null;
+  let accumulatedText = '';
+  let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function resetStreamingState(): void {
+    if (flushTimer !== null) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    streamingMsgId = null;
+    accumulatedText = '';
+  }
+
+  async function flushAccumulatedText(): Promise<void> {
+    flushTimer = null;
+    if (!activeChatId || !accumulatedText) return;
+
+    const text = accumulatedText;
+
+    if (streamingMsgId === null) {
+      try {
+        const sent = await bot.api.sendMessage(activeChatId, text);
+        streamingMsgId = sent.message_id;
+      } catch (err) {
+        logger.error({ error: err }, 'Failed to send streaming message');
+      }
+    } else {
+      try {
+        await bot.api.editMessageText(activeChatId, streamingMsgId, text);
+      } catch (err) {
+        logger.error({ error: err }, 'Failed to edit streaming message');
+      }
+    }
+  }
+
+  function scheduleFlush(): void {
+    if (flushTimer !== null) return;
+    flushTimer = setTimeout(() => {
+      flushAccumulatedText().catch((err) => {
+        logger.error({ error: err }, 'Flush error');
+      });
+    }, THROTTLE_MS);
+  }
+
   // Handle text messages (commands + prompts)
   bot.on('message:text', async (ctx) => {
-    const userId = ctx.from.id;
+    const userId = ctx.from?.id;
+    if (!userId) return;
     const text = ctx.message.text;
+    activeChatId = ctx.chat.id;
 
     logger.info({ userId, text: text.slice(0, 50) }, 'Received message');
 
@@ -26,15 +78,28 @@ export function setupHandlers(
       const chunks = formatter.chunkMessage(response.content);
       for (const chunk of chunks) {
         await ctx.reply(chunk, { parse_mode: 'MarkdownV2' }).catch(() => {
-          // Fallback to plain text if markdown fails
           return ctx.reply(chunk);
         });
       }
+    } else {
+      // Empty response means a prompt was forwarded — send thinking placeholder.
+      // The placeholder is a separate message; the streaming text accumulates in its own message.
+      resetStreamingState();
+      bot.api.sendMessage(activeChatId, THINKING_TEXT).catch((err) => {
+        logger.error({ error: err }, 'Failed to send thinking placeholder');
+      });
     }
   });
 
   // Handle callback queries (permission approve/deny)
   bot.on('callback_query:data', async (ctx) => {
+    // Auth check: only paired user can approve/deny permissions
+    const userId = ctx.from?.id;
+    if (!userId || !gateway.isUserPaired(userId)) {
+      await ctx.answerCallbackQuery({ text: 'Unauthorized' });
+      return;
+    }
+
     const data = parseCallbackData(ctx.callbackQuery.data);
     if (!data) {
       await ctx.answerCallbackQuery({ text: 'Invalid action' });
@@ -44,17 +109,57 @@ export function setupHandlers(
     logger.info({ data }, 'Permission response');
     await ctx.answerCallbackQuery({ text: data.action === 'allow' ? 'Allowed' : 'Denied' });
 
-    // Update the message to show the decision
     await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } });
-    await ctx.editMessageText(
-      `Permission ${data.action}ed`,
-    );
+    const actionLabel = data.action === 'allow' ? 'allowed' : 'denied';
+    await ctx.editMessageText(`Permission ${actionLabel}`);
   });
 
   // Set up session event forwarding
   sessionManager.on('assistant-text', ({ sessionId, data }: { sessionId: number; data: unknown }) => {
-    // This will be enhanced with streaming message updates
+    if (!activeChatId) return;
     logger.debug({ sessionId }, 'Assistant text event');
+
+    if (typeof data === 'string') {
+      accumulatedText += data;
+    }
+
+    scheduleFlush();
+  });
+
+  sessionManager.on('tool-use', ({ sessionId, data }: { sessionId: number; data: unknown }) => {
+    if (!activeChatId) return;
+    logger.debug({ sessionId }, 'Tool use event');
+
+    const chatId = activeChatId;
+    const formatted = formatter.formatToolUse(data as ToolUseContent);
+    bot.api.sendMessage(chatId, formatted).catch((err) => {
+      logger.error({ error: err }, 'Failed to send tool use message');
+    });
+  });
+
+  sessionManager.on('result', ({ sessionId, data }: { sessionId: number; data: unknown }) => {
+    if (!activeChatId) return;
+    logger.debug({ sessionId }, 'Result event');
+
+    const chatId = activeChatId;
+    const formatted = formatter.formatResult(data as ResultEvent);
+    resetStreamingState();
+
+    bot.api.sendMessage(chatId, formatted).catch((err) => {
+      logger.error({ error: err }, 'Failed to send result message');
+    });
+  });
+
+  sessionManager.on('crashed', ({ sessionId }: { sessionId: number; data: unknown }) => {
+    if (!activeChatId) return;
+    logger.debug({ sessionId }, 'Session crashed');
+
+    const chatId = activeChatId;
+    resetStreamingState();
+
+    bot.api.sendMessage(chatId, `Session #${sessionId} crashed`).catch((err) => {
+      logger.error({ error: err }, 'Failed to send crash notification');
+    });
   });
 
   bot.catch((err) => {

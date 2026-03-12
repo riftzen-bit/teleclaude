@@ -32,6 +32,7 @@ export class Session extends EventEmitter {
   private _state: SessionStateType = SessionState.Idle;
   private permissionMode: string;
   private extraArgs: string[];
+  private _killed = false;
 
   constructor(options: SessionOptions) {
     super();
@@ -76,16 +77,22 @@ export class Session extends EventEmitter {
     });
 
     this.process.on('exit', (code, _signal) => {
-      if (code !== 0 && code !== null) {
+      if (!this._killed && code !== 0 && code !== null) {
         this._state = SessionState.Crashed;
         this.emit('crashed', code);
+      } else if (!this._killed) {
+        this._state = SessionState.Idle;
       }
+      this.emit('exit', code);
     });
   }
 
   sendPrompt(prompt: string): void {
     if (!this.process?.stdin) {
       throw new Error('Session not started');
+    }
+    if (this._state === SessionState.Busy) {
+      throw new Error('Session is busy. Use /stop to cancel or wait for completion.');
     }
     const message = JSON.stringify({
       type: 'user',
@@ -100,6 +107,7 @@ export class Session extends EventEmitter {
   }
 
   kill(): void {
+    this._killed = true;
     this.process?.kill('SIGKILL');
     this._state = SessionState.Idle;
   }

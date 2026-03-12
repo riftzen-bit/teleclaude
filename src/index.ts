@@ -46,6 +46,7 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('Fatal error:', err);
+  const msg = String(err?.message ?? err).replace(/\d{8,}:[A-Za-z0-9_-]{35}/g, '[REDACTED]');
+  console.error('Fatal error:', msg);
   process.exit(1);
 });

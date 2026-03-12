@@ -193,7 +193,11 @@ export class Gateway {
       return { type: 'error', sessionId: 0, content: 'No active session. Use /new <path> to create one.' };
     }
 
-    session.sendPrompt(text);
+    try {
+      session.sendPrompt(text);
+    } catch (err: unknown) {
+      return { type: 'error', sessionId: session.id, content: err instanceof Error ? err.message : String(err) };
+    }
     return { type: 'text', sessionId: session.id, content: '' }; // empty = no immediate reply, streaming will follow
   }
 }

@@ -1,0 +1,180 @@
+// src/gateway/gateway.ts
+import * as os from 'node:os';
+import { parseCommand } from './commands.js';
+import type { PairingManager } from './pairing.js';
+import type { GatewayResponse } from '../core/types.js';
+
+// Interface for session manager - defined here until session-manager module exists
+interface Session {
+  id: number;
+  sendPrompt(text: string): void;
+  stop(): void;
+  getInfo(): { id: number; cwd: string; state: string; model: string };
+}
+
+interface SessionManager {
+  createSession(cwd: string): Session;
+  getActiveSession(): Session | null;
+  switchSession(id: number): void;
+  killSession(id: number): void;
+  listSessions(): { id: number; cwd: string; state: string; model: string }[];
+}
+
+const UNAUTHENTICATED_COMMANDS = new Set(['start', 'pair', 'help']);
+
+export class Gateway {
+  constructor(
+    private sessionManager: SessionManager,
+    private pairing: PairingManager,
+  ) {}
+
+  async handleMessage(userId: number, text: string): Promise<GatewayResponse> {
+    const parsed = parseCommand(text);
+
+    // Auth check - allow start/pair/help without pairing
+    if (!this.pairing.isPaired(userId)) {
+      if (!parsed || !UNAUTHENTICATED_COMMANDS.has(parsed.command)) {
+        return { type: 'error', sessionId: 0, content: 'You are not paired. Use /pair <code> to connect, or /start for instructions.' };
+      }
+    }
+
+    // Handle commands
+    if (parsed) {
+      return this.handleCommand(parsed.command, parsed.args, userId);
+    }
+
+    // Forward as prompt
+    return this.handlePrompt(text);
+  }
+
+  private async handleCommand(command: string, args: string[], userId: number): Promise<GatewayResponse> {
+    switch (command) {
+      case 'start':
+        return { type: 'text', sessionId: 0, content: 'Welcome to TeleClaude!\n\nTo get started:\n1. Run `teleclaude pair` on your host machine\n2. Send /pair <code> here with the code shown\n\nUse /help for all commands.' };
+
+      case 'pair': {
+        if (!args[0]) return { type: 'error', sessionId: 0, content: 'Usage: /pair <code>' };
+        try {
+          const ok = this.pairing.validateCode(args[0], userId);
+          if (ok) return { type: 'text', sessionId: 0, content: 'Paired successfully! Use /new <path> to start a session.' };
+          return { type: 'error', sessionId: 0, content: 'Invalid or expired pairing code.' };
+        } catch (err: any) {
+          return { type: 'error', sessionId: 0, content: err.message };
+        }
+      }
+
+      case 'unpair':
+        this.pairing.unpair();
+        return { type: 'text', sessionId: 0, content: 'Unpaired. Run `teleclaude pair` on host to reconnect.' };
+
+      case 'new': {
+        if (!args[0]) return { type: 'error', sessionId: 0, content: 'Usage: /new <directory_path>' };
+        const cwd = args[0].replace('~', os.homedir());
+        try {
+          const session = this.sessionManager.createSession(cwd);
+          return { type: 'text', sessionId: session.id, content: `Session #${session.id} created at \`${cwd}\`` };
+        } catch (err: any) {
+          return { type: 'error', sessionId: 0, content: err.message };
+        }
+      }
+
+      case 'sessions': {
+        const sessions = this.sessionManager.listSessions();
+        if (sessions.length === 0) return { type: 'text', sessionId: 0, content: 'No active sessions. Use /new <path> to create one.' };
+        const active = this.sessionManager.getActiveSession();
+        const list = sessions.map((s) => {
+          const marker = s.id === active?.id ? ' <- active' : '';
+          const stateIcon = s.state === 'busy' ? '[busy]' : s.state === 'idle' ? '[idle]' : '[warn]';
+          return `#${s.id} ${stateIcon} \`${s.cwd}\` (${s.model})${marker}`;
+        }).join('\n');
+        return { type: 'text', sessionId: 0, content: `Sessions:\n${list}` };
+      }
+
+      case 'switch': {
+        const id = parseInt(args[0], 10);
+        if (isNaN(id)) return { type: 'error', sessionId: 0, content: 'Usage: /switch <session_id>' };
+        try {
+          this.sessionManager.switchSession(id);
+          return { type: 'text', sessionId: id, content: `Switched to session #${id}` };
+        } catch (err: any) {
+          return { type: 'error', sessionId: 0, content: err.message };
+        }
+      }
+
+      case 'stop': {
+        const active = this.sessionManager.getActiveSession();
+        if (!active) return { type: 'error', sessionId: 0, content: 'No active session.' };
+        active.stop();
+        return { type: 'text', sessionId: active.id, content: 'Stopping current execution...' };
+      }
+
+      case 'kill': {
+        const killId = parseInt(args[0], 10);
+        if (isNaN(killId)) return { type: 'error', sessionId: 0, content: 'Usage: /kill <session_id>' };
+        try {
+          this.sessionManager.killSession(killId);
+          return { type: 'text', sessionId: 0, content: `Session #${killId} killed.` };
+        } catch (err: any) {
+          return { type: 'error', sessionId: 0, content: err.message };
+        }
+      }
+
+      case 'compact': {
+        const active = this.sessionManager.getActiveSession();
+        if (!active) return { type: 'error', sessionId: 0, content: 'No active session.' };
+        active.sendPrompt('/compact');
+        return { type: 'text', sessionId: active.id, content: 'Compacting context...' };
+      }
+
+      case 'model': {
+        if (!args[0]) return { type: 'error', sessionId: 0, content: 'Usage: /model <model_name>' };
+        return { type: 'text', sessionId: 0, content: `Model will be used for next session: ${args[0]}. Use /new to start a session with this model.` };
+      }
+
+      case 'status': {
+        const sessions = this.sessionManager.listSessions();
+        const active = this.sessionManager.getActiveSession();
+        return {
+          type: 'status',
+          sessionId: 0,
+          content: `TeleClaude Status\nSessions: ${sessions.length}\nActive: ${active ? `#${active.id}` : 'none'}`,
+        };
+      }
+
+      case 'help':
+        return {
+          type: 'text',
+          sessionId: 0,
+          content: [
+            'TeleClaude Commands',
+            '',
+            '/new <path> - Create session at directory',
+            '/sessions - List active sessions',
+            '/switch <id> - Switch active session',
+            '/stop - Stop current execution',
+            '/kill <id> - Kill a session',
+            '/compact - Compact context',
+            '/model <name> - Set model for next session',
+            '/status - Show status',
+            '/unpair - Disconnect from host',
+            '/help - Show this help',
+            '',
+            'Any other text is sent as a prompt.',
+          ].join('\n'),
+        };
+
+      default:
+        return { type: 'error', sessionId: 0, content: `Unknown command: ${command}` };
+    }
+  }
+
+  private handlePrompt(text: string): GatewayResponse {
+    const session = this.sessionManager.getActiveSession();
+    if (!session) {
+      return { type: 'error', sessionId: 0, content: 'No active session. Use /new <path> to create one.' };
+    }
+
+    session.sendPrompt(text);
+    return { type: 'text', sessionId: session.id, content: '' }; // empty = no immediate reply, streaming will follow
+  }
+}

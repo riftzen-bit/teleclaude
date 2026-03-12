@@ -569,13 +569,13 @@ describe('Integration: full end-to-end flows', () => {
       expect(help.content).toContain('/new');
     });
 
-    it('prompt rejected with error when no active session exists', async () => {
+    it('prompt routes to chat session when no active code session exists', async () => {
       const { pairing, gateway } = buildStack();
       doPairing(pairing, USER_ID);
 
-      const result = await gateway.handleMessage(USER_ID, 'fix the bug');
-      expect(result.type).toBe('error');
-      expect(result.content).toContain('/new');
+      const result = await gateway.handleMessage(USER_ID, 'xin chào bạn');
+      expect(result.type).toBe('text');
+      expect(result.sessionId).toBeGreaterThan(0);
     });
 
     it('second prompt to a busy session returns an error', async () => {

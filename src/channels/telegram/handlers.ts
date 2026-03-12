@@ -117,15 +117,17 @@ export function setupHandlers(
     gateway.handlePermissionResponse(data.sessionId, data.toolId, data.action);
   });
 
-  // Only forward events from the active session to avoid cross-session output leaking
-  function isActiveSession(sessionId: number): boolean {
+  // Only forward events from the active or chat session to avoid cross-session output leaking
+  function isRelevantSession(sessionId: number): boolean {
     const active = sessionManager.getActiveSession();
-    return !!active && active.id === sessionId;
+    if (active && active.id === sessionId) return true;
+    const chatSession = sessionManager.getChatSession();
+    return !!chatSession && chatSession.id === sessionId;
   }
 
   // Set up session event forwarding
   sessionManager.on('assistant-text', ({ sessionId, data }: { sessionId: number; data: unknown }) => {
-    if (!activeChatId || !isActiveSession(sessionId)) return;
+    if (!activeChatId || !isRelevantSession(sessionId)) return;
     logger.debug({ sessionId }, 'Assistant text event');
 
     if (typeof data === 'string') {
@@ -136,7 +138,7 @@ export function setupHandlers(
   });
 
   sessionManager.on('tool-use', ({ sessionId, data }: { sessionId: number; data: unknown }) => {
-    if (!activeChatId || !isActiveSession(sessionId)) return;
+    if (!activeChatId || !isRelevantSession(sessionId)) return;
     logger.debug({ sessionId }, 'Tool use event');
 
     const chatId = activeChatId;
@@ -147,7 +149,7 @@ export function setupHandlers(
   });
 
   sessionManager.on('result', ({ sessionId, data }: { sessionId: number; data: unknown }) => {
-    if (!activeChatId || !isActiveSession(sessionId)) return;
+    if (!activeChatId || !isRelevantSession(sessionId)) return;
     logger.debug({ sessionId }, 'Result event');
 
     const chatId = activeChatId;

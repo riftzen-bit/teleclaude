@@ -14,6 +14,8 @@ const mockSessionManager = {
   switchSession: vi.fn(),
   killSession: vi.fn(),
   listSessions: vi.fn().mockReturnValue([]),
+  getChatSession: vi.fn().mockReturnValue(null),
+  createChatSession: vi.fn().mockReturnValue({ id: 100, sendPrompt: vi.fn() }),
 };
 
 const mockPairing = {
@@ -104,10 +106,30 @@ describe('Gateway', () => {
     expect(result.content).toContain('/stop');
   });
 
-  it('should report error when no active session for prompt', async () => {
+  it('should route to auto-created chat session when no code session active', async () => {
     mockSessionManager.getActiveSession.mockReturnValueOnce(null);
-    const result = await gateway.handleMessage(123, 'fix something');
-    expect(result.type).toBe('error');
-    expect(result.content).toContain('/new');
+    mockSessionManager.getChatSession.mockReturnValueOnce(null);
+    mockSessionManager.createChatSession.mockReturnValueOnce({
+      id: 100,
+      sendPrompt: vi.fn(),
+    });
+    const result = await gateway.handleMessage(123, 'xin chào');
+    expect(result.type).toBe('text');
+    expect(result.sessionId).toBe(100);
+  });
+
+  it('should reuse existing chat session for casual messages', async () => {
+    const chatSession = { id: 100, sendPrompt: vi.fn() };
+    mockSessionManager.getActiveSession.mockReturnValueOnce(null);
+    mockSessionManager.getChatSession.mockReturnValueOnce(chatSession);
+    const result = await gateway.handleMessage(123, 'bạn khỏe không?');
+    expect(chatSession.sendPrompt).toHaveBeenCalledWith('bạn khỏe không?');
+    expect(mockSessionManager.createChatSession).not.toHaveBeenCalled();
+  });
+
+  it('should forward prompt to active code session over chat session', async () => {
+    const result = await gateway.handleMessage(123, 'fix the bug');
+    expect(mockSessionManager.getActiveSession().sendPrompt).toHaveBeenCalledWith('fix the bug');
+    expect(mockSessionManager.getChatSession).not.toHaveBeenCalled();
   });
 });

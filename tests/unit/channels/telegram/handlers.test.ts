@@ -50,6 +50,7 @@ function makeSessionManagerMock() {
   const emitter = new EventEmitter();
   return Object.assign(emitter, {
     getActiveSession: vi.fn().mockReturnValue({ id: 1 }),
+    getChatSession: vi.fn().mockReturnValue(null),
   });
 }
 

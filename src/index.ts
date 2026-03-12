@@ -5,6 +5,7 @@ import { SessionManager } from './core/session-manager.js';
 import { PairingManager } from './gateway/pairing.js';
 import { Gateway } from './gateway/gateway.js';
 import { createTelegramBot } from './channels/telegram/bot.js';
+import { CHAT_SYSTEM_PROMPT } from './core/chat-prompt.js';
 
 async function main() {
   const config = loadConfig();
@@ -17,6 +18,7 @@ async function main() {
     defaultModel: config.claude.defaultModel,
     permissionMode: config.claude.permissionMode,
     extraArgs: config.claude.extraArgs,
+    chatSystemPrompt: CHAT_SYSTEM_PROMPT,
   });
 
   const pairing = new PairingManager(config.security.dataDir, config.security.pairingTTL);

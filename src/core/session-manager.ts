@@ -1,5 +1,6 @@
 // src/core/session-manager.ts
 import { EventEmitter } from 'node:events';
+import * as os from 'node:os';
 import { Session, type SessionOptions } from './session.js';
 import type { SessionInfo } from './types.js';
 
@@ -8,10 +9,16 @@ export interface SessionManagerOptions {
   defaultModel: string;
   permissionMode?: string;
   extraArgs?: string[];
+  chatSystemPrompt?: string;
 }
+
+const CHAT_CRASH_LIMIT = 3;
+const CHAT_CRASH_WINDOW_MS = 60_000;
 
 export class SessionManager extends EventEmitter {
   private sessions = new Map<number, Session>();
+  private chatSession: Session | null = null;
+  private chatCrashTimes: number[] = [];
   private activeSessionId: number | null = null;
   private nextId = 1;
   private options: SessionManagerOptions;
@@ -53,6 +60,50 @@ export class SessionManager extends EventEmitter {
     return session;
   }
 
+  getChatSession(): Session | null {
+    return this.chatSession;
+  }
+
+  createChatSession(): Session {
+    // Rate-limit respawning after crashes
+    const now = Date.now();
+    this.chatCrashTimes = this.chatCrashTimes.filter((t) => now - t < CHAT_CRASH_WINDOW_MS);
+    if (this.chatCrashTimes.length >= CHAT_CRASH_LIMIT) {
+      throw new Error('Chat session crashed too many times. Try again later.');
+    }
+
+    const id = this.nextId++;
+    const session = new Session({
+      id,
+      cwd: os.homedir(),
+      model: this.options.defaultModel,
+      permissionMode: 'plan',
+      systemPrompt: this.options.chatSystemPrompt,
+    });
+
+    session.start();
+    this.chatSession = session;
+
+    // Forward events
+    for (const event of ['assistant-text', 'tool-use', 'result', 'crashed', 'exit', 'raw-event'] as const) {
+      session.on(event, (data: unknown) => {
+        this.emit(event, { sessionId: id, data });
+      });
+    }
+
+    session.once('exit', (code) => {
+      if (this.chatSession === session) {
+        session.removeAllListeners();
+        this.chatSession = null;
+        if (code !== 0 && code !== null) {
+          this.chatCrashTimes.push(Date.now());
+        }
+      }
+    });
+
+    return session;
+  }
+
   getActiveSession(): Session | null {
     if (this.activeSessionId === null) return null;
     return this.sessions.get(this.activeSessionId) ?? null;
@@ -89,25 +140,26 @@ export class SessionManager extends EventEmitter {
   }
 
   async shutdownAll(): Promise<void> {
-    const sessions = [...this.sessions.values()];
+    const allSessions = [...this.sessions.values()];
+    if (this.chatSession) allSessions.push(this.chatSession);
 
     // Wait up to 5s for graceful exit
     await new Promise<void>((resolve) => {
-      let remaining = sessions.length;
+      let remaining = allSessions.length;
       if (remaining === 0) {
         resolve();
         return;
       }
 
       const timeout = setTimeout(() => {
-        for (const session of sessions) {
+        for (const session of allSessions) {
           session.kill();
         }
         resolve();
       }, 5000);
 
       // Register listeners BEFORE sending SIGINT to avoid race
-      for (const session of sessions) {
+      for (const session of allSessions) {
         session.once('exit', () => {
           remaining--;
           if (remaining <= 0) {
@@ -118,12 +170,13 @@ export class SessionManager extends EventEmitter {
       }
 
       // Now send SIGINT to all sessions
-      for (const session of sessions) {
+      for (const session of allSessions) {
         session.stop();
       }
     });
 
     this.sessions.clear();
     this.activeSessionId = null;
+    this.chatSession = null;
   }
 }

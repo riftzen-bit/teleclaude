@@ -18,6 +18,8 @@ export interface SessionOptions {
   permissionMode?: string;
   extraArgs?: string[];
   sessionId?: string; // for resume
+  /** Must be a trusted, developer-controlled value — never pass user input here. */
+  systemPrompt?: string;
 }
 
 export class Session extends EventEmitter {
@@ -32,6 +34,7 @@ export class Session extends EventEmitter {
   private _state: SessionStateType = SessionState.Idle;
   private permissionMode: string;
   private extraArgs: string[];
+  private systemPrompt?: string;
   private _killed = false;
 
   constructor(options: SessionOptions) {
@@ -42,6 +45,7 @@ export class Session extends EventEmitter {
     this.sessionUUID = options.sessionId ?? randomUUID();
     this.permissionMode = options.permissionMode ?? 'default';
     this.extraArgs = options.extraArgs ?? [];
+    this.systemPrompt = options.systemPrompt;
     this.parser = new StreamParser({ filterHooks: true });
     this.setupParserListeners();
   }
@@ -59,6 +63,7 @@ export class Session extends EventEmitter {
       '--model', this.model,
       '--session-id', this.sessionUUID,
       '--permission-mode', this.permissionMode,
+      ...(this.systemPrompt ? ['--system-prompt', this.systemPrompt] : []),
       ...this.extraArgs,
     ];
 

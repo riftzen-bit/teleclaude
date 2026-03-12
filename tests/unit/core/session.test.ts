@@ -204,4 +204,30 @@ describe('Session', () => {
     expect(info.model).toBe('opus');
     expect(info.state).toBe(SessionState.Idle);
   });
+
+  it('should pass --system-prompt flag when systemPrompt is provided', () => {
+    const session = new Session({
+      id: 1,
+      cwd: '/tmp',
+      model: 'sonnet',
+      systemPrompt: 'You are a friendly assistant.',
+    });
+    session.start();
+
+    expect(child_process.spawn).toHaveBeenCalledWith(
+      'claude',
+      expect.arrayContaining([
+        '--system-prompt', 'You are a friendly assistant.',
+      ]),
+      expect.any(Object),
+    );
+  });
+
+  it('should not pass --system-prompt flag when systemPrompt is not provided', () => {
+    const session = new Session({ id: 1, cwd: '/tmp', model: 'sonnet' });
+    session.start();
+
+    const args = vi.mocked(child_process.spawn).mock.calls[0][1] as string[];
+    expect(args).not.toContain('--system-prompt');
+  });
 });

@@ -112,4 +112,57 @@ describe('SessionManager', () => {
     expect(exitEvents).toHaveLength(1);
     expect(exitEvents[0]).toEqual({ sessionId: 1, data: 0 });
   });
+
+  describe('Chat Session', () => {
+    it('should return null when no chat session exists', () => {
+      expect(manager.getChatSession()).toBeNull();
+    });
+
+    it('should create and return a chat session', () => {
+      const chat = manager.createChatSession();
+      expect(chat).toBeDefined();
+      expect(manager.getChatSession()).toBe(chat);
+    });
+
+    it('should null chat session after exit', () => {
+      const chat = manager.createChatSession();
+      (chat as any).emit('exit', 0);
+      expect(manager.getChatSession()).toBeNull();
+    });
+
+    it('should not count chat session in maxSessions limit', () => {
+      manager.createChatSession();
+      manager.createSession('/tmp/a');
+      manager.createSession('/tmp/b');
+      manager.createSession('/tmp/c');
+      // maxSessions is 3, chat session should not count
+      expect(manager.listSessions()).toHaveLength(3);
+    });
+
+    it('should not include chat session in listSessions', () => {
+      manager.createChatSession();
+      manager.createSession('/tmp/a');
+      const list = manager.listSessions();
+      expect(list).toHaveLength(1);
+    });
+
+    it('should shutdown chat session along with code sessions', async () => {
+      manager.createChatSession();
+      manager.createSession('/tmp/a');
+      await manager.shutdownAll();
+      expect(manager.getChatSession()).toBeNull();
+      expect(manager.listSessions()).toHaveLength(0);
+    });
+
+    it('should forward events from chat session', () => {
+      const chat = manager.createChatSession();
+      const texts: any[] = [];
+      manager.on('assistant-text', (payload) => texts.push(payload));
+
+      (chat as any).emit('assistant-text', 'hello');
+
+      expect(texts).toHaveLength(1);
+      expect(texts[0].data).toBe('hello');
+    });
+  });
 });

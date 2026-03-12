@@ -188,16 +188,24 @@ export class Gateway {
   }
 
   private handlePrompt(text: string): GatewayResponse {
-    const session = this.sessionManager.getActiveSession();
-    if (!session) {
-      return { type: 'error', sessionId: 0, content: 'No active session. Use /new <path> to create one.' };
+    // Route to active code session if available
+    const codeSession = this.sessionManager.getActiveSession();
+    if (codeSession) {
+      try {
+        codeSession.sendPrompt(text);
+      } catch (err: unknown) {
+        return { type: 'error', sessionId: codeSession.id, content: err instanceof Error ? err.message : String(err) };
+      }
+      return { type: 'text', sessionId: codeSession.id, content: '' };
     }
 
+    // Fallback to chat session (auto-create if needed)
+    const chatSession = this.sessionManager.getChatSession() ?? this.sessionManager.createChatSession();
     try {
-      session.sendPrompt(text);
+      chatSession.sendPrompt(text);
     } catch (err: unknown) {
-      return { type: 'error', sessionId: session.id, content: err instanceof Error ? err.message : String(err) };
+      return { type: 'error', sessionId: chatSession.id, content: err instanceof Error ? err.message : String(err) };
     }
-    return { type: 'text', sessionId: session.id, content: '' }; // empty = no immediate reply, streaming will follow
+    return { type: 'text', sessionId: chatSession.id, content: '' };
   }
 }

@@ -1,0 +1,5 @@
+{"type":"system","subtype":"init","cwd":"/home/user/project","session_id":"abc-123","tools":["Bash","Edit"],"model":"claude-opus-4-6"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Hello! I'll help you fix that bug."}],"model":"claude-opus-4-6"},"session_id":"abc-123"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"tool_1","name":"Edit","input":{"file_path":"/src/app.ts","old_string":"bug","new_string":"fix"}}]},"session_id":"abc-123"}
+{"type":"result","subtype":"success","is_error":false,"duration_ms":4123,"result":"Done!","session_id":"abc-123","total_cost_usd":0.17}
+{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1773367200}}

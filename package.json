@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "",
   "type": "module",
+  "bin": {
+    "teleclaude": "./dist/bin/teleclaude.js"
+  },
   "scripts": {
     "build": "tsup src/index.ts bin/teleclaude.ts --format esm --dts",
     "dev": "tsx bin/teleclaude.ts start",

@@ -1,0 +1,51 @@
+// src/index.ts
+import { loadConfig } from './config.js';
+import { createLogger } from './logger.js';
+import { SessionManager } from './core/session-manager.js';
+import { PairingManager } from './gateway/pairing.js';
+import { Gateway } from './gateway/gateway.js';
+import { createTelegramBot } from './channels/telegram/bot.js';
+
+async function main() {
+  const config = loadConfig();
+  const logger = createLogger();
+
+  logger.info('Starting TeleClaude...');
+
+  const sessionManager = new SessionManager({
+    maxSessions: config.claude.maxSessions,
+    defaultModel: config.claude.defaultModel,
+    permissionMode: config.claude.permissionMode,
+    extraArgs: config.claude.extraArgs,
+  });
+
+  const pairing = new PairingManager(config.security.dataDir, config.security.pairingTTL);
+  const gateway = new Gateway(sessionManager, pairing);
+
+  const bot = createTelegramBot({
+    token: config.telegram.botToken,
+    gateway,
+    sessionManager,
+    logger,
+  });
+
+  // Graceful shutdown
+  const shutdown = async (signal: string) => {
+    logger.info({ signal }, 'Shutting down...');
+    await bot.stop();
+    await sessionManager.shutdownAll();
+    logger.info('Shutdown complete');
+    process.exit(0);
+  };
+
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+  await bot.start();
+  logger.info('TeleClaude bot started');
+}
+
+main().catch((err) => {
+  console.error('Fatal error:', err);
+  process.exit(1);
+});

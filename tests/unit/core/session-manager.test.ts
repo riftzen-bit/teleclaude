@@ -1,0 +1,104 @@
+// tests/unit/core/session-manager.test.ts
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { SessionManager } from '../../../src/core/session-manager.js';
+
+// Mock Session class
+vi.mock('../../../src/core/session.js', () => {
+  const { EventEmitter } = require('node:events');
+  class MockSession extends EventEmitter {
+    id: number;
+    cwd: string;
+    model: string;
+    state = 'idle';
+    sessionUUID = 'mock-uuid';
+    createdAt = new Date();
+
+    constructor(opts: any) {
+      super();
+      this.id = opts.id;
+      this.cwd = opts.cwd;
+      this.model = opts.model;
+    }
+    start() {}
+    stop() { this.state = 'idle'; queueMicrotask(() => this.emit('crashed')); }
+    kill() { this.state = 'idle'; }
+    sendPrompt(p: string) { this.state = 'busy'; }
+    getInfo() {
+      return { id: this.id, sessionId: this.sessionUUID, cwd: this.cwd, state: this.state, model: this.model, createdAt: this.createdAt };
+    }
+  }
+  return { Session: MockSession };
+});
+
+describe('SessionManager', () => {
+  let manager: SessionManager;
+
+  beforeEach(() => {
+    manager = new SessionManager({ maxSessions: 3, defaultModel: 'sonnet' });
+  });
+
+  it('should create a new session', () => {
+    const session = manager.createSession('/home/user/project');
+    expect(session.id).toBe(1);
+    expect(session.cwd).toBe('/home/user/project');
+  });
+
+  it('should auto-set first session as active', () => {
+    manager.createSession('/tmp');
+    expect(manager.getActiveSession()?.id).toBe(1);
+  });
+
+  it('should increment session IDs', () => {
+    manager.createSession('/tmp/a');
+    manager.createSession('/tmp/b');
+    const sessions = manager.listSessions();
+    expect(sessions.map(s => s.id)).toEqual([1, 2]);
+  });
+
+  it('should enforce maxSessions limit', () => {
+    manager.createSession('/tmp/a');
+    manager.createSession('/tmp/b');
+    manager.createSession('/tmp/c');
+    expect(() => manager.createSession('/tmp/d')).toThrow('Maximum sessions');
+  });
+
+  it('should switch active session', () => {
+    manager.createSession('/tmp/a');
+    manager.createSession('/tmp/b');
+    manager.switchSession(2);
+    expect(manager.getActiveSession()?.id).toBe(2);
+  });
+
+  it('should throw when switching to non-existent session', () => {
+    manager.createSession('/tmp');
+    expect(() => manager.switchSession(99)).toThrow('not found');
+  });
+
+  it('should kill a session and remove it', () => {
+    manager.createSession('/tmp/a');
+    manager.createSession('/tmp/b');
+    manager.killSession(1);
+    expect(manager.listSessions()).toHaveLength(1);
+  });
+
+  it('should switch active to next session when active is killed', () => {
+    manager.createSession('/tmp/a');
+    manager.createSession('/tmp/b');
+    manager.killSession(1);
+    expect(manager.getActiveSession()?.id).toBe(2);
+  });
+
+  it('should list all sessions', () => {
+    manager.createSession('/tmp/a');
+    manager.createSession('/tmp/b');
+    const list = manager.listSessions();
+    expect(list).toHaveLength(2);
+  });
+
+  it('should shutdown all sessions gracefully', async () => {
+    manager.createSession('/tmp/a');
+    manager.createSession('/tmp/b');
+    await manager.shutdownAll();
+    expect(manager.listSessions()).toHaveLength(0);
+  });
+});

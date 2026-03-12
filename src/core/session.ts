@@ -102,6 +102,13 @@ export class Session extends EventEmitter {
     this._state = SessionState.Busy;
   }
 
+  sendPermissionResponse(response: string): void {
+    if (!this.process?.stdin) {
+      throw new Error('Session not started');
+    }
+    this.process.stdin.write(response + '\n');
+  }
+
   stop(): void {
     this.process?.kill('SIGINT');
   }

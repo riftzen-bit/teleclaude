@@ -85,7 +85,7 @@ export function setupHandlers(
       // Empty response means a prompt was forwarded — send thinking placeholder.
       // The placeholder is a separate message; the streaming text accumulates in its own message.
       resetStreamingState();
-      bot.api.sendMessage(activeChatId, THINKING_TEXT).catch((err) => {
+      bot.api.sendMessage(activeChatId, THINKING_TEXT, { parse_mode: 'MarkdownV2' }).catch((err) => {
         logger.error({ error: err }, 'Failed to send thinking placeholder');
       });
     }
@@ -112,11 +112,20 @@ export function setupHandlers(
     await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } });
     const actionLabel = data.action === 'allow' ? 'allowed' : 'denied';
     await ctx.editMessageText(`Permission ${actionLabel}`);
+
+    // Forward the permission decision to the session so Claude Code can proceed
+    gateway.handlePermissionResponse(data.sessionId, data.toolId, data.action);
   });
+
+  // Only forward events from the active session to avoid cross-session output leaking
+  function isActiveSession(sessionId: number): boolean {
+    const active = sessionManager.getActiveSession();
+    return !!active && active.id === sessionId;
+  }
 
   // Set up session event forwarding
   sessionManager.on('assistant-text', ({ sessionId, data }: { sessionId: number; data: unknown }) => {
-    if (!activeChatId) return;
+    if (!activeChatId || !isActiveSession(sessionId)) return;
     logger.debug({ sessionId }, 'Assistant text event');
 
     if (typeof data === 'string') {
@@ -127,7 +136,7 @@ export function setupHandlers(
   });
 
   sessionManager.on('tool-use', ({ sessionId, data }: { sessionId: number; data: unknown }) => {
-    if (!activeChatId) return;
+    if (!activeChatId || !isActiveSession(sessionId)) return;
     logger.debug({ sessionId }, 'Tool use event');
 
     const chatId = activeChatId;
@@ -138,7 +147,7 @@ export function setupHandlers(
   });
 
   sessionManager.on('result', ({ sessionId, data }: { sessionId: number; data: unknown }) => {
-    if (!activeChatId) return;
+    if (!activeChatId || !isActiveSession(sessionId)) return;
     logger.debug({ sessionId }, 'Result event');
 
     const chatId = activeChatId;
@@ -151,7 +160,7 @@ export function setupHandlers(
   });
 
   sessionManager.on('crashed', ({ sessionId }: { sessionId: number; data: unknown }) => {
-    if (!activeChatId) return;
+    if (!activeChatId) return;  // crash notifications always delivered regardless of active session
     logger.debug({ sessionId }, 'Session crashed');
 
     const chatId = activeChatId;

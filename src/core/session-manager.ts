@@ -90,12 +90,15 @@ export class SessionManager extends EventEmitter {
 
   async shutdownAll(): Promise<void> {
     const sessions = [...this.sessions.values()];
-    for (const session of sessions) {
-      session.stop();
-    }
 
     // Wait up to 5s for graceful exit
     await new Promise<void>((resolve) => {
+      let remaining = sessions.length;
+      if (remaining === 0) {
+        resolve();
+        return;
+      }
+
       const timeout = setTimeout(() => {
         for (const session of sessions) {
           session.kill();
@@ -103,13 +106,7 @@ export class SessionManager extends EventEmitter {
         resolve();
       }, 5000);
 
-      let remaining = sessions.length;
-      if (remaining === 0) {
-        clearTimeout(timeout);
-        resolve();
-        return;
-      }
-
+      // Register listeners BEFORE sending SIGINT to avoid race
       for (const session of sessions) {
         session.once('exit', () => {
           remaining--;
@@ -118,6 +115,11 @@ export class SessionManager extends EventEmitter {
             resolve();
           }
         });
+      }
+
+      // Now send SIGINT to all sessions
+      for (const session of sessions) {
+        session.stop();
       }
     });
 

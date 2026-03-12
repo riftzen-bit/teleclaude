@@ -20,6 +20,24 @@ export class Gateway {
     return this.pairing.isPaired(userId);
   }
 
+  handlePermissionResponse(sessionId: string, toolId: string, action: 'allow' | 'deny'): void {
+    // Parse session ID (callback data uses string, sessions use number)
+    const id = parseInt(sessionId, 10);
+    if (isNaN(id)) return;
+    const session = this.sessionManager.getSession(id);
+    if (!session) return;
+    // Send permission response to Claude Code process via stdin
+    const response = JSON.stringify({
+      type: 'permission_response',
+      permission_response: { id: toolId, allowed: action === 'allow' },
+    });
+    try {
+      session.sendPermissionResponse(response);
+    } catch {
+      // Session may have already exited
+    }
+  }
+
   async handleMessage(userId: number, text: string): Promise<GatewayResponse> {
     const parsed = parseCommand(text);
 
@@ -61,7 +79,8 @@ export class Gateway {
 
       case 'new': {
         if (!args[0]) return { type: 'error', sessionId: 0, content: 'Usage: /new <directory_path>' };
-        const cwd = nodePath.resolve(args[0].replace('~', os.homedir()));
+        const raw = args[0];
+        const cwd = nodePath.resolve(raw.startsWith('~') ? os.homedir() + raw.slice(1) : raw);
         try {
           const stat = fs.statSync(cwd);
           if (!stat.isDirectory()) {

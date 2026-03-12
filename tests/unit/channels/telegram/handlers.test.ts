@@ -49,7 +49,7 @@ function makeCtxMock(overrides: Record<string, unknown> = {}) {
 function makeSessionManagerMock() {
   const emitter = new EventEmitter();
   return Object.assign(emitter, {
-    // expose the raw emitter for test-level firing
+    getActiveSession: vi.fn().mockReturnValue({ id: 1 }),
   });
 }
 
@@ -65,6 +65,7 @@ function makeGatewayMock() {
   return {
     handleMessage: vi.fn().mockResolvedValue({ type: 'text', sessionId: 1, content: 'response' }),
     isUserPaired: vi.fn().mockReturnValue(true),
+    handlePermissionResponse: vi.fn(),
   };
 }
 
@@ -166,7 +167,7 @@ describe('setupHandlers', () => {
       const ctx = makeCtxMock();
       await bot._triggerEvent('message:text', ctx);
 
-      expect(bot.api.sendMessage).toHaveBeenCalledWith(100, '_Thinking\\.\\.\\._');
+      expect(bot.api.sendMessage).toHaveBeenCalledWith(100, '_Thinking\\.\\.\\._', { parse_mode: 'MarkdownV2' });
     });
   });
 

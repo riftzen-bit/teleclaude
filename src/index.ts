@@ -30,7 +30,10 @@ async function main() {
   });
 
   // Graceful shutdown
+  let shuttingDown = false;
   const shutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     logger.info({ signal }, 'Shutting down...');
     await bot.stop();
     await sessionManager.shutdownAll();

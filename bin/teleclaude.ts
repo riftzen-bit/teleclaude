@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // bin/teleclaude.ts
 import { PairingManager } from '../src/gateway/pairing.js';
-import { loadConfig, loadDataDir } from '../src/config.js';
+import { loadSecuritySettings } from '../src/config.js';
 
 const args = process.argv.slice(2);
 const command = args[0];
@@ -28,15 +28,16 @@ if (command === 'start') {
   // Import and run main
   import('../src/index.js');
 } else if (command === 'pair') {
-  const dataDir = loadDataDir();
-  const pairing = new PairingManager(dataDir, 300);
+  const { dataDir, pairingTTL } = loadSecuritySettings();
+  const pairing = new PairingManager(dataDir, pairingTTL);
   const code = pairing.generateCode();
+  const minutes = Math.floor(pairingTTL / 60);
   console.log(`\nPairing code: ${code}`);
-  console.log(`Expires in 5 minutes.`);
+  console.log(`Expires in ${minutes} minute${minutes !== 1 ? 's' : ''}.`);
   console.log(`\nSend /pair ${code} to your Telegram bot.\n`);
 } else if (command === 'unpair') {
-  const dataDir = loadDataDir();
-  const pairing = new PairingManager(dataDir, 300);
+  const { dataDir, pairingTTL } = loadSecuritySettings();
+  const pairing = new PairingManager(dataDir, pairingTTL);
   pairing.unpair();
   console.log('Unpaired successfully.');
 } else {

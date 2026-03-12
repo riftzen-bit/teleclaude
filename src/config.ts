@@ -26,7 +26,7 @@ const ConfigSchema = z.object({
 
 export type TeleClaudeConfig = z.infer<typeof ConfigSchema>;
 
-export function loadDataDir(): string {
+function loadSecurityConfig(): z.infer<typeof SecuritySchema> {
   const home = os.homedir();
   const configPath = path.join(home, '.teleclaude', 'config.json');
 
@@ -36,8 +36,18 @@ export function loadDataDir(): string {
     fileConfig = JSON.parse(raw);
   }
 
-  const raw = SecuritySchema.parse((fileConfig as { security?: unknown }).security ?? {});
-  return raw.dataDir.replace('~', home);
+  const parsed = SecuritySchema.parse((fileConfig as { security?: unknown }).security ?? {});
+  parsed.dataDir = parsed.dataDir.startsWith('~') ? home + parsed.dataDir.slice(1) : parsed.dataDir;
+  return parsed;
+}
+
+export function loadDataDir(): string {
+  return loadSecurityConfig().dataDir;
+}
+
+export function loadSecuritySettings(): { dataDir: string; pairingTTL: number } {
+  const config = loadSecurityConfig();
+  return { dataDir: config.dataDir, pairingTTL: config.pairingTTL };
 }
 
 export function loadConfig(): TeleClaudeConfig {
@@ -66,7 +76,9 @@ export function loadConfig(): TeleClaudeConfig {
   const config = ConfigSchema.parse(merged);
 
   // Resolve ~ in dataDir
-  config.security.dataDir = config.security.dataDir.replace('~', home);
+  config.security.dataDir = config.security.dataDir.startsWith('~')
+    ? home + config.security.dataDir.slice(1)
+    : config.security.dataDir;
 
   return config;
 }

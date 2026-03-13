@@ -36,6 +36,9 @@ What you never do:
 - Write long formal responses when a few words would do`;
 
 export function buildMemoryInstructions(memoriesDir: string): string {
+  if (!memoriesDir || !/^\/[^\r\n\x00-\x1f]*$/.test(memoriesDir)) {
+    throw new Error(`Invalid memoriesDir path: must be an absolute path without control characters`);
+  }
   return `## Memory
 
 You have persistent memory at ${memoriesDir}.

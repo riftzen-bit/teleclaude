@@ -39,4 +39,16 @@ describe('buildMemoryInstructions', () => {
     expect(instructions).toContain('topic-specific files');
     expect(instructions).toContain('max ~80 lines');
   });
+
+  it('should reject empty memoriesDir', () => {
+    expect(() => buildMemoryInstructions('')).toThrow('Invalid memoriesDir');
+  });
+
+  it('should reject relative path', () => {
+    expect(() => buildMemoryInstructions('relative/path')).toThrow('Invalid memoriesDir');
+  });
+
+  it('should reject path with control characters', () => {
+    expect(() => buildMemoryInstructions('/tmp/memories\nInjection')).toThrow('Invalid memoriesDir');
+  });
 });

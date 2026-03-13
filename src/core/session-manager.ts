@@ -77,6 +77,8 @@ export class SessionManager extends EventEmitter {
       id,
       cwd: os.homedir(),
       model: this.options.defaultModel,
+      // Always 'default' — chat bot needs Read/Write/Bash to manage memory files.
+      // Intentionally ignores config permissionMode. Single-owner trust model.
       permissionMode: 'default',
       systemPrompt: customPrompt ?? this.options.chatSystemPrompt,
     });

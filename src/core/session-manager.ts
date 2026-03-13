@@ -77,7 +77,7 @@ export class SessionManager extends EventEmitter {
       id,
       cwd: os.homedir(),
       model: this.options.defaultModel,
-      permissionMode: 'plan',
+      permissionMode: 'default',
       systemPrompt: customPrompt ?? this.options.chatSystemPrompt,
     });
 

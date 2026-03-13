@@ -1,4 +1,6 @@
 // src/index.ts
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { loadConfig } from './config.js';
 import { createLogger } from './logger.js';
 import { SessionManager } from './core/session-manager.js';
@@ -6,7 +8,7 @@ import { PairingManager } from './gateway/pairing.js';
 import { Gateway } from './gateway/gateway.js';
 import { UserProfileManager } from './gateway/user-profile.js';
 import { createTelegramBot } from './channels/telegram/bot.js';
-import { CHAT_SYSTEM_PROMPT } from './core/chat-prompt.js';
+import { buildDefaultChatPrompt } from './core/chat-prompt.js';
 
 async function main() {
   const config = loadConfig();
@@ -14,16 +16,19 @@ async function main() {
 
   logger.info('Starting TeleClaude...');
 
+  const memoriesDir = path.resolve(config.security.dataDir, 'memories');
+  fs.mkdirSync(memoriesDir, { recursive: true, mode: 0o700 });
+
   const sessionManager = new SessionManager({
     maxSessions: config.claude.maxSessions,
     defaultModel: config.claude.defaultModel,
     permissionMode: config.claude.permissionMode,
     extraArgs: config.claude.extraArgs,
-    chatSystemPrompt: CHAT_SYSTEM_PROMPT,
+    chatSystemPrompt: buildDefaultChatPrompt(memoriesDir),
   });
 
   const pairing = new PairingManager(config.security.dataDir, config.security.pairingTTL);
-  const userProfile = new UserProfileManager(config.security.dataDir);
+  const userProfile = new UserProfileManager(config.security.dataDir, memoriesDir);
   const gateway = new Gateway(sessionManager, pairing, userProfile);
 
   const bot = createTelegramBot({

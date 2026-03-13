@@ -101,7 +101,7 @@ function buildStack() {
     permissionMode: 'default',
   });
   const pairing = new PairingManager(DATA_DIR, 300);
-  const userProfile = new UserProfileManager(DATA_DIR);
+  const userProfile = new UserProfileManager(DATA_DIR, DATA_DIR + '/memories');
   const gateway = new Gateway(sessionManager, pairing, userProfile);
   return { sessionManager, pairing, userProfile, gateway };
 }
@@ -584,6 +584,21 @@ describe('Integration: full end-to-end flows', () => {
       expect(result.sessionId).toBeGreaterThan(0);
     });
 
+    it('chat session spawns with default permission mode', async () => {
+      const { pairing, gateway, userProfile } = buildStack();
+      doPairing(pairing, USER_ID);
+      userProfile.setProfile(USER_ID, { botName: 'Luna', botPersonality: 'cute', userName: 'Paul', userPronouns: 'anh/em', language: 'vi' });
+
+      await gateway.handleMessage(USER_ID, 'hey there');
+
+      const { spawn } = await import('node:child_process');
+      expect(spawn).toHaveBeenCalledWith(
+        'claude',
+        expect.arrayContaining(['--permission-mode', 'default']),
+        expect.any(Object),
+      );
+    });
+
     it('second prompt to a busy session returns an error', async () => {
       const { pairing, gateway } = buildStack();
       doPairing(pairing, USER_ID);
@@ -601,7 +616,7 @@ describe('Integration: full end-to-end flows', () => {
     it('max sessions limit prevents creating more sessions than allowed', async () => {
       const sessionManager = new SessionManager({ maxSessions: 1, defaultModel: 'sonnet' });
       const pairing = new PairingManager(DATA_DIR, 300);
-      const userProfile = new UserProfileManager(DATA_DIR);
+      const userProfile = new UserProfileManager(DATA_DIR, DATA_DIR + '/memories');
       const gateway = new Gateway(sessionManager, pairing, userProfile);
       doPairing(pairing, USER_ID);
 

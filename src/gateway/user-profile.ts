@@ -1,6 +1,7 @@
 // src/gateway/user-profile.ts
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { buildMemoryInstructions } from '../core/chat-prompt.js';
 
 export interface UserProfile {
   botName: string;
@@ -11,15 +12,17 @@ export interface UserProfile {
 }
 
 function sanitizeField(value: string, maxLen = 200): string {
-  return value.replace(/[\r\n\x00-\x1f\x7f]/g, ' ').trim().slice(0, maxLen);
+  return value.replace(/[\r\n\x00-\x1f\x7f#]/g, ' ').trim().slice(0, maxLen);
 }
 
 export class UserProfileManager {
   private profiles = new Map<number, UserProfile>();
   private dataDir: string;
+  private memoriesDir: string;
 
-  constructor(dataDir: string) {
+  constructor(dataDir: string, memoriesDir: string) {
     this.dataDir = dataDir;
+    this.memoriesDir = memoriesDir;
     this.loadAllProfiles();
   }
 
@@ -78,7 +81,9 @@ What you never do:
 - Use bullet points or numbered lists in casual chat
 - Give disclaimers or safety warnings unprompted
 - Write long formal responses when a few words would do
-- Break character or acknowledge being an AI`;
+- Break character or acknowledge being an AI
+
+${buildMemoryInstructions(this.memoriesDir)}`;
   }
 
   private saveProfile(userId: number, profile: UserProfile): void {
@@ -102,7 +107,14 @@ What you never do:
       const userId = parseInt(match[1], 10);
       try {
         const raw = fs.readFileSync(path.join(this.dataDir, file), 'utf-8');
-        this.profiles.set(userId, JSON.parse(raw));
+        const parsed = JSON.parse(raw);
+        this.profiles.set(userId, {
+          botName: sanitizeField(parsed.botName ?? ''),
+          botPersonality: sanitizeField(parsed.botPersonality ?? '', 500),
+          userName: sanitizeField(parsed.userName ?? ''),
+          userPronouns: sanitizeField(parsed.userPronouns ?? ''),
+          language: sanitizeField(parsed.language ?? '', 50),
+        });
       } catch { /* skip corrupt file */ }
     }
   }

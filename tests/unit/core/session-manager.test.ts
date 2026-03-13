@@ -9,6 +9,7 @@ vi.mock('../../../src/core/session.js', () => {
     id: number;
     cwd: string;
     model: string;
+    permissionMode: string;
     state = 'idle';
     sessionUUID = 'mock-uuid';
     createdAt = new Date();
@@ -18,6 +19,7 @@ vi.mock('../../../src/core/session.js', () => {
       this.id = opts.id;
       this.cwd = opts.cwd;
       this.model = opts.model;
+      this.permissionMode = opts.permissionMode ?? 'default';
     }
     start() {}
     stop() { this.state = 'idle'; queueMicrotask(() => this.emit('exit', 0)); }
@@ -152,6 +154,11 @@ describe('SessionManager', () => {
       await manager.shutdownAll();
       expect(manager.getChatSession()).toBeNull();
       expect(manager.listSessions()).toHaveLength(0);
+    });
+
+    it('should create chat session with default permission mode', () => {
+      const chat = manager.createChatSession();
+      expect((chat as any).permissionMode).toBe('default');
     });
 
     it('should forward events from chat session', () => {

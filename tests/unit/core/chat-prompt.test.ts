@@ -7,7 +7,7 @@ describe('buildDefaultChatPrompt', () => {
 
   it('should return a string containing the personality prompt', () => {
     const prompt = buildDefaultChatPrompt(memoriesDir);
-    expect(prompt).toContain('You are chatting on Telegram as a real person');
+    expect(prompt).toContain('You are a real person chatting on Telegram');
   });
 
   it('should include memory instructions with the provided path', () => {
@@ -36,7 +36,7 @@ describe('buildMemoryInstructions', () => {
   it('should include all key instructions', () => {
     const instructions = buildMemoryInstructions('/tmp/memories');
     expect(instructions).toContain('MEMORY.md');
-    expect(instructions).toContain('topic-specific files');
+    expect(instructions).toContain('style_profile.md');
     expect(instructions).toContain('max ~80 lines');
   });
 

@@ -57,6 +57,22 @@ async function main() {
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
 
+  await bot.api.setMyCommands([
+    { command: 'start', description: 'Get started with TeleClaude' },
+    { command: 'pair', description: 'Pair with host: /pair <code>' },
+    { command: 'setup', description: 'Set up bot personality' },
+    { command: 'new', description: 'Create session: /new <path>' },
+    { command: 'sessions', description: 'List active sessions' },
+    { command: 'switch', description: 'Switch session: /switch <id>' },
+    { command: 'stop', description: 'Stop current execution' },
+    { command: 'kill', description: 'Kill session: /kill <id>' },
+    { command: 'compact', description: 'Compact context' },
+    { command: 'model', description: 'Show/set model' },
+    { command: 'thinking', description: 'Show/set thinking level' },
+    { command: 'status', description: 'Show bot status' },
+    { command: 'unpair', description: 'Disconnect from host' },
+    { command: 'help', description: 'Show all commands' },
+  ]);
   await bot.start();
   logger.info('TeleClaude bot started');
 }

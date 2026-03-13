@@ -24,16 +24,18 @@ A `SettingsManager` class that manages global runtime settings:
 
 ```typescript
 interface AppSettings {
-  model: string;    // e.g. 'sonnet', 'opus', 'haiku', or full model ID
-  effort: string;   // 'low' | 'medium' | 'high' | 'max'
+  model: string;         // e.g. 'sonnet', 'opus', 'haiku', or full model ID
+  effort: string | null; // 'low' | 'medium' | 'high' | 'max', or null (use CLI default)
 }
 ```
 
 - Persists to `~/.teleclaude/settings.json` (same `dataDir` used by pairing and profiles)
 - Loads on construction (startup)
-- Defaults: `model` from `config.claude.defaultModel`, `effort` = `'high'`
-- Validates model names: allows `sonnet`, `opus`, `haiku`, or any string matching `claude-*`
+- Defaults: `model` from `config.claude.defaultModel`, `effort` = `null` (don't pass `--effort`, let CLI use its own default)
+- When effort is `null`, `getEffortArgs()` returns `[]`
+- Validates model names: allows any non-empty string (CLI itself rejects invalid models at spawn time)
 - Validates effort: must be one of `low`, `medium`, `high`, `max`
+- Effort stored as `string | null` — `null` means unset
 
 ### Command Behavior
 
@@ -43,7 +45,7 @@ interface AppSettings {
 - Response: `"Model changed to opus. Chat session will restart with new model."`
 
 **`/thinking [level]`** (new command)
-- No args: show current level → `"Current thinking: high"`
+- No args: show current level → `"Current thinking: high"` (or `"Current thinking: default"` if unset)
 - With arg: validate (low/medium/high/max) → save → kill chat session → confirm
 - Response: `"Thinking set to max. Chat session will restart with new setting."`
 
@@ -81,7 +83,13 @@ interface SessionManagerOptions {
 }
 ```
 
-`createSession` and `createChatSession` call `this.options.getModel()` and spread `this.options.getEffortArgs()` into extraArgs at spawn time (not at construction time).
+`createSession` and `createChatSession` call `this.options.getModel()` and **concatenate** `this.options.getEffortArgs()` with `this.options.extraArgs` at spawn time (not at construction time):
+
+```typescript
+extraArgs: [...(this.options.extraArgs ?? []), ...this.options.getEffortArgs()],
+```
+
+Both code sessions and chat sessions receive the effort setting. The existing `model?: string` parameter on `createSession(cwd, model?)` is kept — when provided, it takes priority over `getModel()` (same fallback logic as current `defaultModel`).
 
 ### Chat Session Restart on Setting Change
 
@@ -125,8 +133,11 @@ const gateway = new Gateway(sessionManager, pairing, userProfile, settings);
 |---|---|
 | `src/gateway/settings.ts` | NEW: SettingsManager class |
 | `src/gateway/gateway.ts` | Fix `/model`, add `/thinking`, accept SettingsManager |
+| `src/gateway/commands.ts` | Add `'thinking'` to `VALID_COMMANDS` set |
 | `src/core/session-manager.ts` | Replace `defaultModel` with `getModel()`/`getEffortArgs()` getters |
 | `src/index.ts` | Create SettingsManager, wire getters |
+
+Note: `src/core/session.ts` requires no changes — it already accepts `model` and `extraArgs` via constructor options.
 
 ## Testing
 
@@ -137,7 +148,11 @@ const gateway = new Gateway(sessionManager, pairing, userProfile, settings);
 - Unit test: `/model opus` saves and kills chat session
 - Unit test: `/thinking max` saves and kills chat session
 - Unit test: `/thinking invalid` returns error
+- Unit test: SettingsManager with null effort returns empty args array
 - Unit test: SessionManager uses getModel() at session creation time (not cached)
+- Unit test: SessionManager merges config extraArgs with effort args
+- Update existing Gateway tests to pass 4th `SettingsManager` constructor arg
+- Update existing commands tests to include `'thinking'` in valid commands list
 - Integration test: model change is reflected in next session spawn args
 
 ## Out of Scope

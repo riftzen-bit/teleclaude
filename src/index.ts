@@ -9,6 +9,7 @@ import { Gateway } from './gateway/gateway.js';
 import { UserProfileManager } from './gateway/user-profile.js';
 import { createTelegramBot } from './channels/telegram/bot.js';
 import { buildDefaultChatPrompt } from './core/chat-prompt.js';
+import { SettingsManager } from './gateway/settings.js';
 
 async function main() {
   const config = loadConfig();
@@ -19,9 +20,12 @@ async function main() {
   const memoriesDir = path.resolve(config.security.dataDir, 'memories');
   fs.mkdirSync(memoriesDir, { recursive: true, mode: 0o700 });
 
+  const settings = new SettingsManager(config.security.dataDir, config.claude.defaultModel);
+
   const sessionManager = new SessionManager({
     maxSessions: config.claude.maxSessions,
-    defaultModel: config.claude.defaultModel,
+    getModel: () => settings.getModel(),
+    getEffortArgs: () => settings.getEffortArgs(),
     permissionMode: config.claude.permissionMode,
     extraArgs: config.claude.extraArgs,
     chatSystemPrompt: buildDefaultChatPrompt(memoriesDir),
@@ -29,7 +33,7 @@ async function main() {
 
   const pairing = new PairingManager(config.security.dataDir, config.security.pairingTTL);
   const userProfile = new UserProfileManager(config.security.dataDir, memoriesDir);
-  const gateway = new Gateway(sessionManager, pairing, userProfile);
+  const gateway = new Gateway(sessionManager, pairing, userProfile, settings);
 
   const bot = createTelegramBot({
     token: config.telegram.botToken,

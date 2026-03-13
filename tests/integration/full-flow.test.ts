@@ -86,6 +86,7 @@ import { Gateway } from '../../src/gateway/gateway.js';
 import { SessionManager } from '../../src/core/session-manager.js';
 import { PairingManager } from '../../src/gateway/pairing.js';
 import { UserProfileManager } from '../../src/gateway/user-profile.js';
+import { SettingsManager } from '../../src/gateway/settings.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -95,15 +96,17 @@ const DATA_DIR = '/tmp/.teleclaude-test';
 const USER_ID = 123456;
 
 function buildStack() {
+  const settings = new SettingsManager(DATA_DIR, 'sonnet');
   const sessionManager = new SessionManager({
     maxSessions: 3,
-    defaultModel: 'sonnet',
+    getModel: () => settings.getModel(),
+    getEffortArgs: () => settings.getEffortArgs(),
     permissionMode: 'default',
   });
   const pairing = new PairingManager(DATA_DIR, 300);
   const userProfile = new UserProfileManager(DATA_DIR, DATA_DIR + '/memories');
-  const gateway = new Gateway(sessionManager, pairing, userProfile);
-  return { sessionManager, pairing, userProfile, gateway };
+  const gateway = new Gateway(sessionManager, pairing, userProfile, settings);
+  return { sessionManager, pairing, userProfile, settings, gateway };
 }
 
 /** Generate a code and immediately validate it so the user becomes paired. */
@@ -614,10 +617,15 @@ describe('Integration: full end-to-end flows', () => {
     });
 
     it('max sessions limit prevents creating more sessions than allowed', async () => {
-      const sessionManager = new SessionManager({ maxSessions: 1, defaultModel: 'sonnet' });
+      const settings = new SettingsManager(DATA_DIR, 'sonnet');
+      const sessionManager = new SessionManager({
+        maxSessions: 1,
+        getModel: () => settings.getModel(),
+        getEffortArgs: () => settings.getEffortArgs(),
+      });
       const pairing = new PairingManager(DATA_DIR, 300);
       const userProfile = new UserProfileManager(DATA_DIR, DATA_DIR + '/memories');
-      const gateway = new Gateway(sessionManager, pairing, userProfile);
+      const gateway = new Gateway(sessionManager, pairing, userProfile, settings);
       doPairing(pairing, USER_ID);
 
       await gateway.handleMessage(USER_ID, '/new /tmp/alpha');
@@ -738,7 +746,16 @@ describe('Integration: full end-to-end flows', () => {
       expect(result.content).toContain('No active session');
     });
 
-    it('/model returns informational text about the model', async () => {
+    it('/model with no arg shows current model', async () => {
+      const { pairing, gateway } = buildStack();
+      doPairing(pairing, USER_ID);
+
+      const result = await gateway.handleMessage(USER_ID, '/model');
+      expect(result.type).toBe('text');
+      expect(result.content).toContain('sonnet');
+    });
+
+    it('/model with arg sets the model and returns confirmation', async () => {
       const { pairing, gateway } = buildStack();
       doPairing(pairing, USER_ID);
 
@@ -747,13 +764,61 @@ describe('Integration: full end-to-end flows', () => {
       expect(result.content).toContain('claude-opus-4');
     });
 
-    it('/model without an argument returns usage error', async () => {
+    it('/thinking with no arg shows default', async () => {
       const { pairing, gateway } = buildStack();
       doPairing(pairing, USER_ID);
 
-      const result = await gateway.handleMessage(USER_ID, '/model');
+      const result = await gateway.handleMessage(USER_ID, '/thinking');
+      expect(result.type).toBe('text');
+      expect(result.content).toContain('default');
+    });
+
+    it('/thinking max sets the effort level', async () => {
+      const { pairing, gateway } = buildStack();
+      doPairing(pairing, USER_ID);
+
+      const result = await gateway.handleMessage(USER_ID, '/thinking max');
+      expect(result.type).toBe('text');
+      expect(result.content).toContain('max');
+    });
+
+    it('/thinking invalid returns error', async () => {
+      const { pairing, gateway } = buildStack();
+      doPairing(pairing, USER_ID);
+
+      const result = await gateway.handleMessage(USER_ID, '/thinking invalid');
       expect(result.type).toBe('error');
-      expect(result.content).toContain('Usage');
+      expect(result.content).toContain('Invalid');
+    });
+
+    it('/model change reflected in spawn args for next session', async () => {
+      const { pairing, gateway } = buildStack();
+      doPairing(pairing, USER_ID);
+
+      await gateway.handleMessage(USER_ID, '/model claude-opus-4');
+      await gateway.handleMessage(USER_ID, '/new /tmp/project');
+
+      const { spawn } = await import('node:child_process');
+      expect(spawn).toHaveBeenCalledWith(
+        'claude',
+        expect.arrayContaining(['--model', 'claude-opus-4']),
+        expect.any(Object),
+      );
+    });
+
+    it('/thinking change reflected in spawn args for next session', async () => {
+      const { pairing, gateway } = buildStack();
+      doPairing(pairing, USER_ID);
+
+      await gateway.handleMessage(USER_ID, '/thinking high');
+      await gateway.handleMessage(USER_ID, '/new /tmp/project');
+
+      const { spawn } = await import('node:child_process');
+      expect(spawn).toHaveBeenCalledWith(
+        'claude',
+        expect.arrayContaining(['--effort', 'high']),
+        expect.any(Object),
+      );
     });
 
     it('/status returns session count and active session info', async () => {

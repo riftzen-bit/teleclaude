@@ -36,10 +36,11 @@ export class SettingsManager {
   }
 
   setModel(model: string): void {
-    if (!model || typeof model !== 'string') {
+    const trimmed = typeof model === 'string' ? model.trim() : '';
+    if (!trimmed) {
       throw new Error('Model name must be a non-empty string');
     }
-    this.model = model.trim();
+    this.model = trimmed;
     this.save();
   }
 
@@ -62,15 +63,14 @@ export class SettingsManager {
       if (parsed.effort && VALID_EFFORTS.has(parsed.effort)) {
         this.effort = parsed.effort;
       }
-    } catch {
-      // Corrupt file — use defaults
+    } catch (err) {
+      if (err instanceof SyntaxError) return; // corrupt JSON — use defaults
+      throw err; // surface real I/O errors
     }
   }
 
   private save(): void {
-    if (!fs.existsSync(this.dataDir)) {
-      fs.mkdirSync(this.dataDir, { recursive: true, mode: 0o700 });
-    }
+    fs.mkdirSync(this.dataDir, { recursive: true, mode: 0o700 });
     const data: AppSettings = { model: this.model, effort: this.effort };
     fs.writeFileSync(this.filePath, JSON.stringify(data), { encoding: 'utf-8', mode: 0o600 });
   }

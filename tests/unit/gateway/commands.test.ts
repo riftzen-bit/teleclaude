@@ -49,7 +49,7 @@ describe('parseCommand', () => {
   });
 
   it('should recognize all valid commands', () => {
-    const validCommands = ['start', 'pair', 'unpair', 'new', 'sessions', 'switch', 'stop', 'kill', 'compact', 'model', 'thinking', 'status', 'help'];
+    const validCommands = ['start', 'pair', 'unpair', 'setup', 'new', 'sessions', 'switch', 'stop', 'kill', 'compact', 'model', 'thinking', 'status', 'help'];
     for (const name of validCommands) {
       const cmd = parseCommand(`/${name}`);
       expect(cmd?.command).toBe(name);

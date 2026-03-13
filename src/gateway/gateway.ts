@@ -5,6 +5,7 @@ import * as nodePath from 'node:path';
 import { parseCommand } from './commands.js';
 import type { PairingManager } from './pairing.js';
 import type { UserProfileManager } from './user-profile.js';
+import type { SettingsManager } from './settings.js';
 import type { GatewayResponse } from '../core/types.js';
 import type { Session } from '../core/session.js';
 import type { SessionManager } from '../core/session-manager.js';
@@ -16,6 +17,7 @@ export class Gateway {
     private sessionManager: SessionManager,
     private pairing: PairingManager,
     private userProfile: UserProfileManager,
+    private settings: SettingsManager,
   ) {}
 
   isUserPaired(userId: number): boolean {
@@ -153,8 +155,32 @@ export class Gateway {
       }
 
       case 'model': {
-        if (!args[0]) return { type: 'error', sessionId: 0, content: 'Usage: /model <model_name>' };
-        return { type: 'text', sessionId: 0, content: `Model will be used for next session: ${args[0]}. Use /new to start a session with this model.` };
+        if (!args[0]) {
+          return { type: 'text', sessionId: 0, content: `Current model: ${this.settings.getModel()}` };
+        }
+        try {
+          this.settings.setModel(args[0]);
+        } catch (err: unknown) {
+          return { type: 'error', sessionId: 0, content: err instanceof Error ? err.message : String(err) };
+        }
+        const existingChat = this.sessionManager.getChatSession();
+        if (existingChat) existingChat.kill();
+        return { type: 'text', sessionId: 0, content: `Model changed to ${this.settings.getModel()}. Chat session will restart with new model.` };
+      }
+
+      case 'thinking': {
+        if (!args[0]) {
+          const current = this.settings.getEffort();
+          return { type: 'text', sessionId: 0, content: `Current thinking: ${current ?? 'default'}` };
+        }
+        try {
+          this.settings.setEffort(args[0]);
+        } catch (err: unknown) {
+          return { type: 'error', sessionId: 0, content: err instanceof Error ? err.message : String(err) };
+        }
+        const existingChat = this.sessionManager.getChatSession();
+        if (existingChat) existingChat.kill();
+        return { type: 'text', sessionId: 0, content: `Thinking set to ${args[0]}. Chat session will restart with new setting.` };
       }
 
       case 'status': {
@@ -202,7 +228,8 @@ export class Gateway {
             '/stop - Stop current execution',
             '/kill <id> - Kill a session',
             '/compact - Compact context',
-            '/model <name> - Set model for next session',
+            '/model [name] - Show or set model (sonnet, opus, haiku, etc.)',
+            '/thinking [level] - Show or set thinking (low, medium, high, max)',
             '/status - Show status',
             '/unpair - Disconnect from host',
             '/help - Show this help',

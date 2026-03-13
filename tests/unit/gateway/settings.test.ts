@@ -72,6 +72,11 @@ describe('SettingsManager', () => {
     expect(() => settings.setModel('')).toThrow();
   });
 
+  it('should reject whitespace-only model name', () => {
+    const settings = new SettingsManager(dataDir, 'sonnet');
+    expect(() => settings.setModel('   ')).toThrow();
+  });
+
   it('should reject invalid effort level', () => {
     const settings = new SettingsManager(dataDir, 'sonnet');
     expect(() => settings.setEffort('ultra')).toThrow();
@@ -96,5 +101,19 @@ describe('SettingsManager', () => {
     vi.mocked(fs.readFileSync).mockReturnValue('not json');
     const settings = new SettingsManager(dataDir, 'sonnet');
     expect(settings.getModel()).toBe('sonnet');
+  });
+
+  it('should ignore invalid effort in settings file and still load model', () => {
+    vi.mocked(fs.existsSync).mockReturnValue(true);
+    vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify({ model: 'opus', effort: 'extreme' }));
+    const settings = new SettingsManager(dataDir, 'sonnet');
+    expect(settings.getModel()).toBe('opus');
+    expect(settings.getEffort()).toBeNull();
+  });
+
+  it('should rethrow non-SyntaxError exceptions from load', () => {
+    vi.mocked(fs.existsSync).mockReturnValue(true);
+    vi.mocked(fs.readFileSync).mockImplementation(() => { throw new Error('EACCES'); });
+    expect(() => new SettingsManager(dataDir, 'sonnet')).toThrow('EACCES');
   });
 });

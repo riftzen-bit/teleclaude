@@ -10,6 +10,7 @@ vi.mock('../../../src/core/session.js', () => {
     cwd: string;
     model: string;
     permissionMode: string;
+    extraArgs: string[];
     state = 'idle';
     sessionUUID = 'mock-uuid';
     createdAt = new Date();
@@ -20,6 +21,7 @@ vi.mock('../../../src/core/session.js', () => {
       this.cwd = opts.cwd;
       this.model = opts.model;
       this.permissionMode = opts.permissionMode ?? 'default';
+      this.extraArgs = opts.extraArgs ?? [];
     }
     start() {}
     stop() { this.state = 'idle'; queueMicrotask(() => this.emit('exit', 0)); }
@@ -36,7 +38,7 @@ describe('SessionManager', () => {
   let manager: SessionManager;
 
   beforeEach(() => {
-    manager = new SessionManager({ maxSessions: 3, defaultModel: 'sonnet' });
+    manager = new SessionManager({ maxSessions: 3, getModel: () => 'sonnet', getEffortArgs: () => [] });
   });
 
   it('should create a new session', () => {
@@ -113,6 +115,39 @@ describe('SessionManager', () => {
 
     expect(exitEvents).toHaveLength(1);
     expect(exitEvents[0]).toEqual({ sessionId: 1, data: 0 });
+  });
+
+  it('should use getModel() at session creation time', () => {
+    let currentModel = 'sonnet';
+    const dynamicManager = new SessionManager({ maxSessions: 3, getModel: () => currentModel, getEffortArgs: () => [] });
+    const s1 = dynamicManager.createSession('/tmp/a');
+    expect((s1 as any).model).toBe('sonnet');
+
+    currentModel = 'opus';
+    const s2 = dynamicManager.createSession('/tmp/b');
+    expect((s2 as any).model).toBe('opus');
+  });
+
+  it('should merge config extraArgs with effort args for code sessions', () => {
+    const mgr = new SessionManager({
+      maxSessions: 3,
+      getModel: () => 'sonnet',
+      getEffortArgs: () => ['--effort', 'high'],
+      extraArgs: ['--verbose'],
+    });
+    const session = mgr.createSession('/tmp/a');
+    expect((session as any).extraArgs).toEqual(['--verbose', '--effort', 'high']);
+  });
+
+  it('should pass only effort args to chat sessions (no config extraArgs)', () => {
+    const mgr = new SessionManager({
+      maxSessions: 3,
+      getModel: () => 'sonnet',
+      getEffortArgs: () => ['--effort', 'max'],
+      extraArgs: ['--verbose'],
+    });
+    const chat = mgr.createChatSession();
+    expect((chat as any).extraArgs).toEqual(['--effort', 'max']);
   });
 
   describe('Chat Session', () => {

@@ -33,12 +33,23 @@ const mockUserProfile = {
   buildSystemPrompt: vi.fn().mockReturnValue('custom prompt'),
 };
 
+const mockSettings = {
+  getModel: vi.fn().mockReturnValue('sonnet'),
+  getEffort: vi.fn().mockReturnValue(null),
+  getEffortArgs: vi.fn().mockReturnValue([]),
+  setModel: vi.fn(),
+  setEffort: vi.fn(),
+};
+
 describe('Gateway', () => {
   let gateway: Gateway;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    gateway = new Gateway(mockSessionManager as any, mockPairing as any, mockUserProfile as any);
+    mockSettings.getModel.mockReturnValue('sonnet');
+    mockSettings.getEffort.mockReturnValue(null);
+    mockSettings.getEffortArgs.mockReturnValue([]);
+    gateway = new Gateway(mockSessionManager as any, mockPairing as any, mockUserProfile as any, mockSettings as any);
   });
 
   it('should reject unpaired users for non-pair commands', async () => {
@@ -112,6 +123,7 @@ describe('Gateway', () => {
     expect(result.type).toBe('text');
     expect(result.content).toContain('/new');
     expect(result.content).toContain('/stop');
+    expect(result.content).toContain('/thinking');
   });
 
   it('should route to auto-created chat session when no code session active', async () => {
@@ -181,5 +193,71 @@ describe('Gateway', () => {
     mockUserProfile.isSetupComplete.mockReturnValue(false);
     const result = await gateway.handleMessage(123, '/setup Luna | cute | Paul | anh/em | vi');
     expect(result.type).toBe('text');
+  });
+
+  describe('/model command', () => {
+    it('should show current model when no arg given', async () => {
+      const result = await gateway.handleMessage(123, '/model');
+      expect(result.type).toBe('text');
+      expect(result.content).toContain('sonnet');
+    });
+
+    it('should set model and return confirmation', async () => {
+      mockSettings.setModel.mockImplementationOnce((m: string) => { mockSettings.getModel.mockReturnValue(m); });
+      const result = await gateway.handleMessage(123, '/model opus');
+      expect(result.type).toBe('text');
+      expect(mockSettings.setModel).toHaveBeenCalledWith('opus');
+      expect(result.content).toContain('opus');
+    });
+
+    it('should kill existing chat session on model change', async () => {
+      const mockChat = { kill: vi.fn() };
+      mockSessionManager.getChatSession.mockReturnValueOnce(mockChat);
+      await gateway.handleMessage(123, '/model opus');
+      expect(mockChat.kill).toHaveBeenCalled();
+    });
+
+    it('should return error when setModel throws', async () => {
+      mockSettings.setModel.mockImplementationOnce(() => { throw new Error('Bad model'); });
+      const result = await gateway.handleMessage(123, '/model bad-model');
+      expect(result.type).toBe('error');
+      expect(result.content).toContain('Bad model');
+    });
+  });
+
+  describe('/thinking command', () => {
+    it('should show current thinking when no arg given (default)', async () => {
+      const result = await gateway.handleMessage(123, '/thinking');
+      expect(result.type).toBe('text');
+      expect(result.content).toContain('default');
+    });
+
+    it('should show current thinking level when set', async () => {
+      mockSettings.getEffort.mockReturnValueOnce('high');
+      const result = await gateway.handleMessage(123, '/thinking');
+      expect(result.type).toBe('text');
+      expect(result.content).toContain('high');
+    });
+
+    it('should set effort and return confirmation', async () => {
+      const result = await gateway.handleMessage(123, '/thinking max');
+      expect(result.type).toBe('text');
+      expect(mockSettings.setEffort).toHaveBeenCalledWith('max');
+      expect(result.content).toContain('max');
+    });
+
+    it('should kill existing chat session on thinking change', async () => {
+      const mockChat = { kill: vi.fn() };
+      mockSessionManager.getChatSession.mockReturnValueOnce(mockChat);
+      await gateway.handleMessage(123, '/thinking high');
+      expect(mockChat.kill).toHaveBeenCalled();
+    });
+
+    it('should return error when setEffort throws', async () => {
+      mockSettings.setEffort.mockImplementationOnce(() => { throw new Error('Invalid effort level: bad'); });
+      const result = await gateway.handleMessage(123, '/thinking bad');
+      expect(result.type).toBe('error');
+      expect(result.content).toContain('Invalid effort level');
+    });
   });
 });

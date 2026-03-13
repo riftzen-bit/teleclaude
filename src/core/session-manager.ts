@@ -6,7 +6,8 @@ import type { SessionInfo } from './types.js';
 
 export interface SessionManagerOptions {
   maxSessions: number;
-  defaultModel: string;
+  getModel: () => string;
+  getEffortArgs: () => string[];
   permissionMode?: string;
   extraArgs?: string[];
   chatSystemPrompt?: string;
@@ -37,9 +38,9 @@ export class SessionManager extends EventEmitter {
     const session = new Session({
       id,
       cwd,
-      model: model ?? this.options.defaultModel,
+      model: model ?? this.options.getModel(),
       permissionMode: this.options.permissionMode,
-      extraArgs: this.options.extraArgs,
+      extraArgs: [...(this.options.extraArgs ?? []), ...this.options.getEffortArgs()],
     });
 
     session.start();
@@ -76,11 +77,12 @@ export class SessionManager extends EventEmitter {
     const session = new Session({
       id,
       cwd: os.homedir(),
-      model: this.options.defaultModel,
+      model: this.options.getModel(),
       // Always 'default' — chat bot needs Read/Write/Bash to manage memory files.
       // Intentionally ignores config permissionMode. Single-owner trust model.
       permissionMode: 'default',
       systemPrompt: customPrompt ?? this.options.chatSystemPrompt,
+      extraArgs: this.options.getEffortArgs(),
     });
 
     session.start();

@@ -3,12 +3,13 @@ import { describe, it, expect } from 'vitest';
 import { buildPermissionKeyboard, parseCallbackData } from '../../../../src/channels/telegram/keyboard.js';
 
 describe('buildPermissionKeyboard', () => {
-  it('should create allow/deny buttons', () => {
+  it('should create allow once / allow always / deny buttons', () => {
     const kb = buildPermissionKeyboard('session-1', 'tool-abc');
     expect(kb.inline_keyboard).toHaveLength(1);
-    expect(kb.inline_keyboard[0]).toHaveLength(2);
-    expect(kb.inline_keyboard[0][0].text).toContain('Allow');
-    expect(kb.inline_keyboard[0][1].text).toContain('Deny');
+    expect(kb.inline_keyboard[0]).toHaveLength(3);
+    expect(kb.inline_keyboard[0][0].text).toContain('Allow Once');
+    expect(kb.inline_keyboard[0][1].text).toContain('Allow Always');
+    expect(kb.inline_keyboard[0][2].text).toContain('Deny');
   });
 
   it('should encode session and tool IDs in callback data', () => {
@@ -35,6 +36,16 @@ describe('parseCallbackData', () => {
   it('should parse deny callback', () => {
     const result = parseCallbackData('perm|s1|t1|deny');
     expect(result).toEqual({ sessionId: 's1', toolId: 't1', action: 'deny' });
+  });
+
+  it('should parse allow-always callback', () => {
+    const result = parseCallbackData('perm|s1|t1|allow-always');
+    expect(result).toEqual({ sessionId: 's1', toolId: 't1', action: 'allow-always' });
+  });
+
+  it('should parse allow-always callback', () => {
+    const result = parseCallbackData('perm|s1|t1|allow-always');
+    expect(result).toEqual({ sessionId: 's1', toolId: 't1', action: 'allow-always' });
   });
 
   it('should handle toolId containing pipe separator', () => {

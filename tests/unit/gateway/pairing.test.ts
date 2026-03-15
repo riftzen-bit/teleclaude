@@ -12,6 +12,7 @@ describe('PairingManager', () => {
   beforeEach(() => {
     pairing = new PairingManager(dataDir, 300);
     vi.mocked(fs.existsSync).mockReturnValue(false);
+    vi.mocked(fs.chmodSync).mockReturnValue(undefined);
     vi.mocked(fs.mkdirSync).mockReturnValue(undefined);
     vi.mocked(fs.writeFileSync).mockReturnValue(undefined);
     vi.mocked(fs.unlinkSync).mockReturnValue(undefined);
@@ -31,7 +32,25 @@ describe('PairingManager', () => {
     expect(fs.writeFileSync).toHaveBeenCalledWith(
       expect.stringContaining('pending-pairing.json'),
       expect.any(String),
-      'utf-8',
+      { encoding: 'utf-8', mode: 0o600 },
+    );
+  });
+
+  it('should create the data directory with secure permissions', () => {
+    pairing.generateCode();
+
+    expect(fs.mkdirSync).toHaveBeenCalledWith(dataDir, { recursive: true, mode: 0o700 });
+  });
+
+  it('should harden permissions for existing directory and pairing files', () => {
+    vi.mocked(fs.existsSync).mockReturnValue(true);
+
+    pairing.generateCode();
+
+    expect(fs.chmodSync).toHaveBeenCalledWith(dataDir, 0o700);
+    expect(fs.chmodSync).toHaveBeenCalledWith(
+      expect.stringContaining('pending-pairing.json'),
+      0o600,
     );
   });
 
@@ -83,7 +102,7 @@ describe('PairingManager', () => {
     expect(fs.writeFileSync).toHaveBeenCalledWith(
       expect.stringContaining('paired.json'),
       expect.stringContaining('"telegramUserId":789'),
-      'utf-8',
+      { encoding: 'utf-8', mode: 0o600 },
     );
   });
 
@@ -108,6 +127,17 @@ describe('PairingManager', () => {
     );
   });
 
+  it('should revoke pending pairing code on unpair', () => {
+    pairing.generateCode();
+
+    pairing.unpair();
+
+    expect(fs.unlinkSync).toHaveBeenCalledWith(
+      expect.stringContaining('pending-pairing.json'),
+    );
+    expect((pairing as any).currentCode).toBeNull();
+  });
+
   it('should rate limit pairing attempts', () => {
     vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify({
@@ -122,5 +152,49 @@ describe('PairingManager', () => {
 
     // 6th should be rate limited
     expect(() => pairing.validateCode('WRONG1', 123)).toThrow('Rate limit');
+  });
+
+  it('should accept code compared via constant-time comparison', () => {
+    // Verifies the timing-safe path: correct code succeeds, wrong code fails
+    const code = pairing.generateCode();
+    vi.mocked(fs.existsSync).mockReturnValue(true);
+    vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify({
+      code,
+      expiresAt: Date.now() + 300000,
+    }));
+
+    expect(pairing.validateCode(code, 123456)).toBe(true);
+  });
+
+  it('should reject code that differs only in length (timing-safe length check)', () => {
+    vi.mocked(fs.existsSync).mockReturnValue(true);
+    vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify({
+      code: 'ABC123',
+      expiresAt: Date.now() + 300000,
+    }));
+
+    // Shorter code — length mismatch short-circuits before timingSafeEqual
+    const result = pairing.validateCode('AB', 123456);
+    expect(result).toBe(false);
+  });
+
+  it('should prune expired rate-limit entries', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-03-14T00:00:00Z'));
+    vi.mocked(fs.existsSync).mockReturnValue(true);
+    vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify({
+      code: 'ABC123',
+      expiresAt: Date.now() + 300000,
+    }));
+
+    pairing.validateCode('WRONG1', 1);
+    pairing.validateCode('WRONG1', 2);
+    expect((pairing as any).attempts.size).toBe(2);
+
+    vi.advanceTimersByTime(60001);
+    pairing.validateCode('WRONG1', 3);
+
+    expect((pairing as any).attempts.size).toBe(1);
+    vi.useRealTimers();
   });
 });

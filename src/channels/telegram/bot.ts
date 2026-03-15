@@ -11,14 +11,15 @@ export interface TelegramBotOptions {
   gateway: Gateway;
   sessionManager: SessionManager;
   logger: Logger;
+  dataDir: string;
 }
 
 export function createTelegramBot(options: TelegramBotOptions): Bot {
-  const { token, gateway, sessionManager, logger } = options;
+  const { token, gateway, sessionManager, logger, dataDir } = options;
   const bot = new Bot(token);
   const formatter = new TelegramFormatter();
 
-  setupHandlers(bot, gateway, sessionManager, formatter, logger);
+  setupHandlers(bot, gateway, sessionManager, formatter, logger, dataDir);
 
   return bot;
 }

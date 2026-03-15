@@ -5,14 +5,21 @@ import { SettingsManager } from '../../../src/gateway/settings.js';
 
 vi.mock('node:fs');
 
+function throwEnoent(): never {
+  const err = new Error('ENOENT') as NodeJS.ErrnoException;
+  err.code = 'ENOENT';
+  throw err;
+}
+
 describe('SettingsManager', () => {
   const dataDir = '/tmp/test-teleclaude';
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(fs.existsSync).mockReturnValue(false);
+    vi.mocked(fs.readFileSync).mockImplementation(throwEnoent);
     vi.mocked(fs.mkdirSync).mockReturnValue(undefined);
     vi.mocked(fs.writeFileSync).mockReturnValue(undefined);
+    vi.mocked(fs.renameSync).mockReturnValue(undefined);
   });
 
   it('should return default model when no settings file exists', () => {
@@ -31,39 +38,45 @@ describe('SettingsManager', () => {
   });
 
   it('should load model from settings file', () => {
-    vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify({ model: 'opus', effort: null }));
     const settings = new SettingsManager(dataDir, 'sonnet');
     expect(settings.getModel()).toBe('opus');
   });
 
   it('should load effort from settings file', () => {
-    vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify({ model: 'sonnet', effort: 'max' }));
     const settings = new SettingsManager(dataDir, 'sonnet');
     expect(settings.getEffort()).toBe('max');
     expect(settings.getEffortArgs()).toEqual(['--effort', 'max']);
   });
 
-  it('should persist model to settings file', () => {
+  it('should persist model via atomic write (tmp + rename)', () => {
     const settings = new SettingsManager(dataDir, 'sonnet');
     settings.setModel('opus');
     expect(settings.getModel()).toBe('opus');
     expect(fs.writeFileSync).toHaveBeenCalledWith(
-      expect.stringContaining('settings.json'),
+      expect.stringContaining('settings.json.tmp'),
       expect.stringContaining('"model":"opus"'),
-      { encoding: 'utf-8', mode: 0o600 },
+      { mode: 0o600 },
+    );
+    expect(fs.renameSync).toHaveBeenCalledWith(
+      expect.stringContaining('settings.json.tmp'),
+      expect.stringContaining('settings.json'),
     );
   });
 
-  it('should persist effort to settings file', () => {
+  it('should persist effort via atomic write (tmp + rename)', () => {
     const settings = new SettingsManager(dataDir, 'sonnet');
     settings.setEffort('high');
     expect(settings.getEffort()).toBe('high');
     expect(fs.writeFileSync).toHaveBeenCalledWith(
-      expect.stringContaining('settings.json'),
+      expect.stringContaining('settings.json.tmp'),
       expect.stringContaining('"effort":"high"'),
-      { encoding: 'utf-8', mode: 0o600 },
+      { mode: 0o600 },
+    );
+    expect(fs.renameSync).toHaveBeenCalledWith(
+      expect.stringContaining('settings.json.tmp'),
+      expect.stringContaining('settings.json'),
     );
   });
 
@@ -97,23 +110,28 @@ describe('SettingsManager', () => {
   });
 
   it('should fall back to default model if settings file is corrupt', () => {
-    vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(fs.readFileSync).mockReturnValue('not json');
     const settings = new SettingsManager(dataDir, 'sonnet');
     expect(settings.getModel()).toBe('sonnet');
   });
 
   it('should ignore invalid effort in settings file and still load model', () => {
-    vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify({ model: 'opus', effort: 'extreme' }));
     const settings = new SettingsManager(dataDir, 'sonnet');
     expect(settings.getModel()).toBe('opus');
     expect(settings.getEffort()).toBeNull();
   });
 
-  it('should rethrow non-SyntaxError exceptions from load', () => {
-    vi.mocked(fs.existsSync).mockReturnValue(true);
+  it('should rethrow non-SyntaxError non-ENOENT exceptions from load', () => {
     vi.mocked(fs.readFileSync).mockImplementation(() => { throw new Error('EACCES'); });
     expect(() => new SettingsManager(dataDir, 'sonnet')).toThrow('EACCES');
+  });
+
+  it('should clean up tmp file when rename fails', () => {
+    vi.mocked(fs.unlinkSync).mockReturnValue(undefined);
+    vi.mocked(fs.renameSync).mockImplementation(() => { throw new Error('EXDEV'); });
+    const settings = new SettingsManager(dataDir, 'sonnet');
+    expect(() => settings.setModel('opus')).toThrow('EXDEV');
+    expect(fs.unlinkSync).toHaveBeenCalledWith(expect.stringContaining('settings.json.tmp'));
   });
 });

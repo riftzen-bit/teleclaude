@@ -1,363 +1,244 @@
 # TeleClaude
 
-Control Claude Code from your phone via Telegram. Work on your projects remotely from anywhere.
-
-**Status:** Open source | MIT License
-
----
-
-## What is TeleClaude?
-
-TeleClaude is a bridge that connects Claude Code (the AI assistant that lives in your terminal) to Telegram, so you can use it from your phone.
-
-Instead of sitting at your computer to use Claude Code, you can:
-- Send code changes to Claude Code from your phone
-- Approve or deny permissions when Claude wants to edit files
-- Manage multiple projects at the same time
-- Get instant responses without needing to SSH into your computer
-
-### How It Works (Simple Flow)
+> Control Claude Code from your phone. Ship code from anywhere.
 
 ```
-Your Phone                Desktop Computer
-(Telegram)                (Running TeleClaude)
-    |                           |
-    |  Send: "fix the bug"      |
-    |-------------------------->|
-    |                           |
-    |                      Claude Code
-    |                      (Processes request)
-    |                           |
-    |<-- "Here's the fix:"      |
-    |      (Claude's response)   |
-    |---------------------------|
+You (Telegram)          Your Machine (TeleClaude)
+     |                         |
+     |  "fix the auth bug"     |
+     |------------------------>|
+     |                    Claude Code
+     |                    reads, edits, runs
+     |                         |
+     |<--- streaming response  |
+     |    + approve/deny UI    |
 ```
 
----
-
-## Prerequisites (What You Need)
-
-Before you start, make sure you have these on your computer:
-
-1. **Node.js version 20 or newer**
-   - Download from: https://nodejs.org (choose the LTS version)
-   - Verify it's installed: Open a terminal and type `node --version`
-
-2. **pnpm** (a package manager for Node.js)
-   - Install with: `npm install -g pnpm`
-   - Verify: Type `pnpm --version` in your terminal
-
-3. **Claude Code CLI** (the Claude AI assistant for your terminal)
-   - Install with: `npm install -g @anthropic-ai/claude`
-   - Test it works: Type `claude --version`
-   - Make sure you've logged in: Type `claude login`
-
-4. **A Telegram account** on your phone
-   - Download the Telegram app and create an account
-   - You'll use this to chat with your bot
+TeleClaude bridges [Claude Code](https://docs.anthropic.com/en/docs/claude-code) to Telegram. Send prompts from your phone, get streaming responses, approve file edits with one tap, manage multiple project sessions — all without touching your keyboard.
 
 ---
 
-## Quick Start (Step by Step)
+## Features
 
-### Step 1: Create a Telegram Bot
+**Core**
+- Multi-session management — work on multiple projects simultaneously
+- Streaming responses with edit-in-place (no message spam)
+- Permission UI with Allow Once / Allow Always / Deny + approval cache
+- Persistent sessions that survive restarts
+- Chat mode with personality customization and persistent memory
 
-You need to create a bot on Telegram first. This sounds technical but it's just a few clicks:
+**Commands**
+| Command | Description |
+|---------|-------------|
+| `/new <path>` | Create a code session at a project path |
+| `/sessions` | List all active sessions |
+| `/switch <id>` | Switch between sessions |
+| `/stop` | Interrupt current execution |
+| `/kill <id>` | Terminate a session |
+| `/resume [id]` | Resume sessions from previous run |
+| `/label <name>` | Name your session (e.g., "backend") |
+| `/model [name]` | View/set Claude model |
+| `/thinking [level]` | Set effort level (low/medium/high/max) |
+| `/memory` | Manage persistent chat memory |
+| `/cost` | View API usage costs |
+| `/history [n]` | Recent command history |
+| `/compact` | Compress conversation context |
+| `/status` | System status |
+| `/setup` | Configure chat personality |
 
-1. Open Telegram and search for **@BotFather** (the official Telegram bot that creates bots)
-2. Tap the chat and press `/start`
-3. Type `/newbot`
-4. BotFather asks for a name. Type something like: `MyClaude` or `ClaudeHelper`
-5. BotFather asks for a username. Type something like: `my_claude_bot` (must end with `_bot`)
-6. BotFather will give you a long token that looks like: `123456789:ABCDEfghIjKlmnOPqrsTuvwxyz123456`
-7. **Copy this token and save it somewhere safe** — you'll need it in a moment
+**Infrastructure**
+- Docker support with docker-compose
+- Webhook mode for cloud deployment
+- Secure pairing (6-char CSPRNG code, timing-safe comparison)
+- Token bootstrap (bot token never in process args)
+- Path allowlist security (only `$HOME` + `/tmp`)
+- HTML formatting for Telegram (not MarkdownV2)
+- Network error classification with circuit breaker
+- Exponential backoff retry with rate limit respect
 
-### Step 2: Download and Install TeleClaude
+---
 
-Open your terminal on your computer and run these commands one by one:
+## Quick Start
+
+### Prerequisites
+
+- Node.js 20+
+- pnpm (`npm i -g pnpm`)
+- [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) installed and authenticated
+- A Telegram bot token from [@BotFather](https://t.me/BotFather)
+
+### Install
 
 ```bash
-# Clone (download) TeleClaude
-git clone https://github.com/anthropics/teleclaude.git
-
-# Go into the folder
+git clone https://github.com/phauxth/teleclaude.git
 cd teleclaude
-
-# Install dependencies
 pnpm install
-
-# Build it
 pnpm build
 ```
 
-### Step 3: Set Your Bot Token
-
-Your bot token needs to be in the environment. In your terminal, run:
+### Run
 
 ```bash
-export TELEGRAM_BOT_TOKEN=YOUR_TOKEN_HERE
-```
+# Set your bot token
+export TELEGRAM_BOT_TOKEN=your_token_here
 
-Replace `YOUR_TOKEN_HERE` with the token from Step 1 (the long string from BotFather).
-
-**Example:**
-```bash
-export TELEGRAM_BOT_TOKEN=123456789:ABCDEfghIjKlmnOPqrsTuvwxyz123456
-```
-
-### Step 4: Start the Bot
-
-In your terminal, run:
-
-```bash
+# Start the bot
 pnpm start
 ```
 
-You should see something like:
-```
-TeleClaude bot is running
-Bot started successfully
-Waiting for messages...
-```
+### Pair your phone
 
-The terminal will stay open and running. Do NOT close it.
-
-### Step 5: Generate a Pairing Code
-
-Open a **second terminal window** (keep the first one running) and run:
+In a second terminal:
 
 ```bash
-cd teleclaude
 pnpm exec teleclaude pair
+# Output: Pairing code: A7X9K2
 ```
 
-You'll see output like:
-```
-Pairing code: A7X9K2
-Expires in 5 minutes.
+On Telegram, message your bot: `/pair A7X9K2`
 
-Send /pair A7X9K2 to your Telegram bot.
-```
-
-**Copy the code (A7X9K2 in this example).**
-
-### Step 6: Pair Your Phone with Your Computer
-
-On your phone, open Telegram and find the bot you just created. Then:
-
-1. Type in the chat: `/pair A7X9K2` (use the actual code from Step 5)
-2. Send it
-3. You should see a message saying "Paired successfully!"
-
-### Step 7: Create Your First Session
-
-A "session" is a project folder where Claude Code will work. In your Telegram chat, send:
+### Start coding
 
 ```
 /new ~/Projects/myapp
-```
-
-Replace `~/Projects/myapp` with the actual path to your project on your computer.
-
-For example:
-```
-/new ~/code/website
-/new /Users/paul/Documents/myproject
-```
-
-You'll see a message confirming the session is created.
-
-### Step 8: Start Using It!
-
-Now just send any message to the bot and Claude Code will handle it:
-
-```
-"fix the login bug in the auth.ts file"
-"add error handling to the API endpoint"
-"what's in the config file?"
-```
-
-Claude Code will respond with its output, code changes, and ask for approval when needed.
-
----
-
-## Commands
-
-Once your bot is running and you're paired, you can use these commands in Telegram:
-
-| Command | What It Does | Example |
-|---------|-------------|---------|
-| `/new <path>` | Create a new session (project) | `/new ~/Projects/myapp` |
-| `/sessions` | See all your open sessions | `/sessions` |
-| `/switch <number>` | Switch to a different session | `/switch 2` |
-| `/stop` | Stop Claude Code from working | `/stop` |
-| `/kill <number>` | Close a specific session | `/kill 1` |
-| `/status` | Show what's currently running | `/status` |
-| `/model <name>` | Change which Claude model to use | `/model sonnet` |
-| `/compact` | Compress conversation history | `/compact` |
-| `/help` | See all commands | `/help` |
-
-**Regular text** (not starting with `/`) gets sent to Claude Code:
-
-```
-"implement the user login feature"
-"explain what this function does"
-"run the tests"
+fix the login bug in auth.ts
 ```
 
 ---
 
-## Configuration (Advanced)
-
-TeleClaude stores settings in: `~/.teleclaude/config.json`
-
-You can create or edit this file to customize how it works. Here's a template:
-
-```json
-{
-  "claude": {
-    "defaultModel": "sonnet",
-    "permissionMode": "default",
-    "maxSessions": 5
-  },
-  "security": {
-    "pairingTTL": 300,
-    "dataDir": "~/.teleclaude"
-  }
-}
-```
-
-### What Each Setting Does
-
-**Claude settings:**
-- `defaultModel`: Which Claude AI to use (`sonnet` is recommended, or `opus`)
-- `permissionMode`: How Claude asks for permission to edit files (`default` is fine)
-- `maxSessions`: How many projects you can work on at the same time (5 is good)
-
-**Security settings:**
-- `pairingTTL`: How long a pairing code lasts (in seconds). 300 = 5 minutes
-- `dataDir`: Where TeleClaude stores files (usually you don't need to change this)
-
----
-
-## How It Works (Technical Overview)
-
-If you're curious about what's happening behind the scenes:
-
-1. **Your Computer** runs TeleClaude bot, which listens for Telegram messages
-2. **You send a message** on Telegram from your phone
-3. **TeleClaude forwards it** to Claude Code (the AI that runs in your terminal)
-4. **Claude Code processes** it and sends back the response
-5. **TeleClaude formats it nicely** and sends it back to Telegram
-6. **You see the response** on your phone
-
-Each project is a separate "session" — you can work on multiple projects without them interfering with each other.
-
----
-
-## Troubleshooting
-
-### "I don't see the bot in Telegram"
-
-- Make sure you typed the username correctly (it should start with `@`)
-- Make sure you're using the **username** you created, not the display name
-
-### "Pairing code not working"
-
-- Make sure you copied it correctly (it's case-sensitive)
-- Make sure it hasn't expired (codes only last 5 minutes)
-- Generate a new one by running `pnpm exec teleclaude pair` again
-
-### "Bot is not responding"
-
-- Make sure the bot is still running in your first terminal window
-- If it crashed, restart it with `pnpm start`
-- Check that your `TELEGRAM_BOT_TOKEN` is set correctly
-
-### "Command not found: pnpm"
-
-- Make sure you installed pnpm: `npm install -g pnpm`
-- Try closing and reopening your terminal
-
-### "Port already in use"
-
-- Another app is using the same port
-- Kill any old TeleClaude instances or restart your computer
-
-### "Claude Code not installed"
-
-- Install it: `npm install -g @anthropic-ai/claude`
-- Make sure you've run `claude login` to authenticate
-
----
-
-## Development (For Programmers)
-
-If you want to modify TeleClaude or contribute to it:
+## Docker
 
 ```bash
-# Install dependencies
-pnpm install
+cp .env.example .env
+# Edit .env with your tokens
 
-# Watch mode (auto-recompile when you edit code)
-pnpm dev
-
-# Run tests
-pnpm test
-
-# Watch tests (re-run when code changes)
-pnpm test:watch
-
-# Check for type errors
-pnpm lint
-
-# Build for production
-pnpm build
+docker compose up -d
 ```
 
-### Project Structure
+The container uses `init: true` for proper signal handling and skips token bootstrap automatically.
 
-```
-teleclaude/
-├── src/
-│   ├── index.ts              # Main entry point
-│   ├── config.ts             # Configuration loader
-│   ├── core/                 # Core logic (sessions, Claude Code interface)
-│   ├── gateway/              # Command routing and pairing
-│   └── channels/telegram/    # Telegram bot integration
-├── bin/
-│   └── teleclaude.ts         # CLI commands (pair, start, etc.)
-├── tests/                    # Tests
-├── package.json              # Dependencies
-└── README.md                 # This file
+### Webhook mode (for cloud/VPS)
+
+```bash
+TELEGRAM_MODE=webhook \
+TELEGRAM_WEBHOOK_URL=https://your-domain.com/webhook \
+TELEGRAM_WEBHOOK_PORT=8443 \
+pnpm start
 ```
 
 ---
 
-## Common Issues and Fixes
+## Architecture
 
-| Issue | Fix |
-|-------|-----|
-| Bot offline after computer sleep | Restart it: `pnpm start` |
-| Messages not sending | Check your internet connection on both devices |
-| Claude Code taking too long | It's working, just be patient. Or use `/stop` to cancel. |
-| Want to disconnect? | Send `/unpair` on Telegram, then create a new pairing code |
-| Multiple users on same bot? | TeleClaude currently supports one user per bot instance |
+```
+src/
+├── core/                    # Claude Code process management
+│   ├── session.ts           # Single Claude Code process wrapper
+│   ├── session-manager.ts   # Multi-session orchestration + persistence
+│   ├── session-store.ts     # Atomic JSON session persistence
+│   ├── stream-parser.ts     # JSON stream event parser
+│   ├── chat-prompt.ts       # Chat personality system prompt builder
+│   └── types.ts             # All TypeScript types + session key routing
+│
+├── gateway/                 # Command routing & auth
+│   ├── gateway.ts           # Message router (20+ commands)
+│   ├── commands.ts          # Command parser
+│   ├── pairing.ts           # CSPRNG pairing with rate limiting
+│   ├── settings.ts          # Persistent model/effort settings
+│   └── user-profile.ts      # User profiles + memory management
+│
+├── channels/
+│   ├── types.ts             # Channel adapter interface (extensible)
+│   ├── registry.ts          # Channel registry
+│   └── telegram/
+│       ├── handlers.ts      # Event handlers + streaming integration
+│       ├── formatter.ts     # HTML formatter (escaped, chunked)
+│       ├── streaming.ts     # Draft stream (edit-in-place, adaptive throttle)
+│       ├── approvals.ts     # Approval tokens + Allow Always cache
+│       ├── keyboard.ts      # Inline keyboard builder
+│       ├── retry.ts         # Error classification + circuit breaker
+│       ├── media.ts         # Image/video handling with SSRF protection
+│       ├── background-queue.ts  # Background session message queue
+│       ├── webhook.ts       # HTTP webhook server (timing-safe, size-limited)
+│       └── bot.ts           # Bot factory
+│
+├── config.ts                # Zod-validated configuration
+├── logger.ts                # Pino logger with secret redaction
+├── token-bootstrap.ts       # Secure token handoff via fd
+└── index.ts                 # Startup + graceful shutdown
+```
+
+**3-layer design**: Channel adapters (Telegram, future Discord/Slack) → Gateway (routing, auth, commands) → Session Manager (Claude Code processes). The channel adapter interface at `src/channels/types.ts` is ready for multi-channel expansion.
+
+---
+
+## Configuration
+
+Environment variables:
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `TELEGRAM_BOT_TOKEN` | Yes | — | Bot token from @BotFather |
+| `ANTHROPIC_API_KEY` | Yes | — | For Claude Code CLI |
+| `CLAUDE_MODEL` | No | `sonnet` | Default Claude model |
+| `LOG_LEVEL` | No | `info` | Log verbosity |
+| `TELEGRAM_MODE` | No | `polling` | `polling` or `webhook` |
+| `TELEGRAM_WEBHOOK_URL` | If webhook | — | Public webhook URL |
+| `TELEGRAM_WEBHOOK_PORT` | No | `8443` | Webhook listen port |
+| `TELEGRAM_WEBHOOK_SECRET` | No | — | Webhook secret token |
+
+Config file (optional): `~/.teleclaude/config.json`
+
+---
+
+## Development
+
+```bash
+pnpm install          # Install dependencies
+pnpm dev              # Build + watch
+pnpm test             # Run 1005 tests
+pnpm test:watch       # Watch mode
+pnpm test:coverage    # Coverage report (95%+)
+pnpm lint             # TypeScript type check
+pnpm build            # Production build
+```
+
+### Testing
+
+1005 tests across 25 test files. 95%+ code coverage.
+
+```bash
+pnpm test:coverage
+```
+
+---
+
+## Security
+
+- Bot token transmitted via file descriptor, never in process arguments
+- Pairing codes: CSPRNG, timing-safe comparison, rate-limited (5 attempts/min)
+- Path validation: allowlist (only `$HOME` and `/tmp`)
+- HTML output: all user content escaped (`&`, `<`, `>`, `"`)
+- Webhook: timing-safe secret comparison, 1MB body limit, connection drain
+- Secrets redacted in logs (nested wildcard patterns)
+- Media downloads: path validation regex, 10MB size cap
+- File permissions: `0o700` directories, `0o600` files
+
+---
+
+## Inspired By
+
+Architecture inspired by [OpenClaw](https://github.com/openclaw/openclaw) — the open-source personal AI assistant platform. Key patterns adopted:
+
+- Session key routing (`type:scope:identifier`)
+- Draft streaming with edit-in-place
+- Three-button permission UI with approval cache
+- Persistent session store with atomic writes
+- Network error classification + circuit breaker
+- Channel adapter abstraction for multi-platform expansion
 
 ---
 
 ## License
 
-MIT License — You can use, modify, and distribute this freely.
-
----
-
-## Need Help?
-
-- Check the [GitHub issues](https://github.com/anthropics/teleclaude)
-- Read the [full design spec](docs/superpowers/specs/2026-03-12-teleclaude-design.md)
-- Ask in Anthropic's community forums
-
----
-
-**Happy coding from anywhere!**
+MIT

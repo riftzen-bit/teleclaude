@@ -36,6 +36,9 @@ const { fsStore, mockFns, lastProc } = vi.hoisted(() => {
       if (p.startsWith('/tmp')) return { isDirectory: () => true };
       throw Object.assign(new Error(`ENOENT: '${p}'`), { code: 'ENOENT' });
     }),
+    realpathSync: vi.fn((filePath: unknown) => String(filePath)),
+    renameSync: vi.fn(),
+    chmodSync: vi.fn(),
   };
 
   // Shared reference so tests can reach the most-recently-spawned mock process
@@ -52,7 +55,7 @@ vi.mock('node:child_process', () => {
   const { EventEmitter } = require('node:events');
 
   class MockChildProcess extends EventEmitter {
-    stdin = { write: vi.fn(), end: vi.fn() };
+    stdin = Object.assign(new EventEmitter(), { write: vi.fn(), end: vi.fn() });
     stdout = new EventEmitter();
     stderr = new EventEmitter();
     pid = 99999;
@@ -69,6 +72,7 @@ vi.mock('node:child_process', () => {
       lastProc.current = proc;
       return proc;
     }),
+    spawnSync: vi.fn(() => ({ status: 0, stdout: '/usr/bin/claude\n', stderr: '' })),
   };
 });
 
@@ -95,17 +99,17 @@ import { SettingsManager } from '../../src/gateway/settings.js';
 const DATA_DIR = '/tmp/.teleclaude-test';
 const USER_ID = 123456;
 
-function buildStack() {
+function buildStack(permissionMode = 'default') {
   const settings = new SettingsManager(DATA_DIR, 'sonnet');
   const sessionManager = new SessionManager({
     maxSessions: 3,
     getModel: () => settings.getModel(),
     getEffortArgs: () => settings.getEffortArgs(),
-    permissionMode: 'default',
+    permissionMode,
   });
   const pairing = new PairingManager(DATA_DIR, 300);
   const userProfile = new UserProfileManager(DATA_DIR, DATA_DIR + '/memories');
-  const gateway = new Gateway(sessionManager, pairing, userProfile, settings);
+  const gateway = new Gateway(sessionManager, pairing, userProfile, settings, DATA_DIR);
   return { sessionManager, pairing, userProfile, settings, gateway };
 }
 
@@ -181,6 +185,8 @@ describe('Integration: full end-to-end flows', () => {
     });
 
     mockFns.readdirSync.mockImplementation(() => []);
+
+    mockFns.realpathSync.mockImplementation((filePath: unknown) => String(filePath));
 
     mockFns.unlinkSync.mockImplementation((filePath: unknown) => {
       delete fsStore[String(filePath)];
@@ -275,13 +281,13 @@ describe('Integration: full end-to-end flows', () => {
       expect(sessionManager.getActiveSession()?.id).toBe(1);
     });
 
-    it('/new with non-existent directory returns an error', async () => {
+    it('/new with non-existent directory outside allowed paths returns an error', async () => {
       const { pairing, gateway } = buildStack();
       doPairing(pairing, USER_ID);
 
       const result = await gateway.handleMessage(USER_ID, '/new /nonexistent/path');
       expect(result.type).toBe('error');
-      expect(result.content).toContain('does not exist');
+      expect(result.content).toContain('not allowed');
     });
 
     it('/new with a path that is not a directory returns an error', async () => {
@@ -401,6 +407,16 @@ describe('Integration: full end-to-end flows', () => {
       const proc = lastProc.current;
       const session = sessionManager.getActiveSession()!;
 
+      await gateway.handleMessage(USER_ID, 'run command');
+      proc.pushStdout(JSON.stringify({
+        type: 'system',
+        subtype: 'permission_required',
+        tool_id: 'tool-xyz',
+        tool_name: 'Bash',
+        tool_input: { command: 'ls' },
+      }));
+      proc.stdin.write.mockClear();
+
       gateway.handlePermissionResponse(String(session.id), 'tool-xyz', 'allow');
 
       expect(proc.stdin.write).toHaveBeenCalledWith(
@@ -418,6 +434,16 @@ describe('Integration: full end-to-end flows', () => {
 
       const proc = lastProc.current;
       const session = sessionManager.getActiveSession()!;
+
+      await gateway.handleMessage(USER_ID, 'run command');
+      proc.pushStdout(JSON.stringify({
+        type: 'system',
+        subtype: 'permission_required',
+        tool_id: 'tool-abc',
+        tool_name: 'Bash',
+        tool_input: { command: 'ls' },
+      }));
+      proc.stdin.write.mockClear();
 
       gateway.handlePermissionResponse(String(session.id), 'tool-abc', 'deny');
 
@@ -600,6 +626,51 @@ describe('Integration: full end-to-end flows', () => {
         expect.arrayContaining(['--permission-mode', 'default']),
         expect.any(Object),
       );
+    });
+
+    it('chat session respects configured bypass permission mode', async () => {
+      const { pairing, gateway, userProfile } = buildStack('bypassPermissions');
+      doPairing(pairing, USER_ID);
+      userProfile.setProfile(USER_ID, { botName: 'Luna', botPersonality: 'cute', userName: 'Paul', userPronouns: 'anh/em', language: 'vi' });
+
+      await gateway.handleMessage(USER_ID, 'hey there');
+
+      const { spawn } = await import('node:child_process');
+      expect(spawn).toHaveBeenCalledWith(
+        'claude',
+        expect.arrayContaining(['--permission-mode', 'bypassPermissions']),
+        expect.any(Object),
+      );
+    });
+
+    it('restarts a timed-out chat session on the next prompt', async () => {
+      vi.useFakeTimers();
+
+      try {
+        const { pairing, gateway, userProfile, sessionManager } = buildStack('bypassPermissions');
+        doPairing(pairing, USER_ID);
+        userProfile.setProfile(USER_ID, { botName: 'Luna', botPersonality: 'cute', userName: 'Paul', userPronouns: 'anh/em', language: 'vi' });
+
+        const firstResponse = await gateway.handleMessage(USER_ID, 'hãy làm việc này');
+        const firstChatSession = sessionManager.getChatSession();
+        const firstProcess = lastProc.current;
+
+        expect(firstResponse.type).toBe('text');
+        expect(firstChatSession).toBeTruthy();
+
+        vi.advanceTimersByTime(300_001); // 5 minutes (prompt timeout)
+        expect(firstChatSession?.state).toBe('timed-out');
+
+        const retryResponse = await gateway.handleMessage(USER_ID, 'thử lại lần nữa');
+        const replacementChatSession = sessionManager.getChatSession();
+
+        expect(retryResponse.type).toBe('text');
+        expect(retryResponse.sessionId).not.toBe(firstResponse.sessionId);
+        expect(replacementChatSession).not.toBe(firstChatSession);
+        expect(firstProcess.kill).toHaveBeenCalledWith('SIGKILL');
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('second prompt to a busy session returns an error', async () => {
@@ -897,6 +968,237 @@ describe('Integration: full end-to-end flows', () => {
       const result = await gateway.handleMessage(USER_ID, '/pair');
       expect(result.type).toBe('error');
       expect(result.content).toContain('Usage');
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // 9. Stop keyword context-awareness
+  // -------------------------------------------------------------------------
+  describe('Stop keyword context-awareness', () => {
+    it('"stop" when no session is busy falls through to prompt handling', async () => {
+      const { pairing, gateway, userProfile } = buildStack();
+      doPairing(pairing, USER_ID);
+      userProfile.setProfile(USER_ID, { botName: 'Luna', botPersonality: 'cute', userName: 'Paul', userPronouns: 'anh/em', language: 'vi' });
+
+      // No session is busy – "stop" should be forwarded as a prompt (empty content reply)
+      const result = await gateway.handleMessage(USER_ID, 'stop');
+      expect(result.type).toBe('text');
+      expect(result.content).toBe('');
+    });
+
+    it('"stop" when active session is busy triggers stop', async () => {
+      const { pairing, gateway } = buildStack();
+      doPairing(pairing, USER_ID);
+      await gateway.handleMessage(USER_ID, '/new /tmp/project');
+
+      // Put the session into busy state by sending a prompt
+      await gateway.handleMessage(USER_ID, 'do some work');
+
+      const result = await gateway.handleMessage(USER_ID, 'stop');
+      expect(result.type).toBe('text');
+      expect(result.content).toContain('Stopping');
+    });
+
+    it('"dừng" when active session is busy triggers stop', async () => {
+      const { pairing, gateway } = buildStack();
+      doPairing(pairing, USER_ID);
+      await gateway.handleMessage(USER_ID, '/new /tmp/project');
+
+      await gateway.handleMessage(USER_ID, 'do some work');
+
+      const result = await gateway.handleMessage(USER_ID, 'dừng');
+      expect(result.type).toBe('text');
+      expect(result.content).toContain('Stopping');
+    });
+
+    it('"s" to idle chat session is treated as a prompt, not a stop', async () => {
+      const { pairing, gateway, userProfile } = buildStack();
+      doPairing(pairing, USER_ID);
+      userProfile.setProfile(USER_ID, { botName: 'Luna', botPersonality: 'cute', userName: 'Paul', userPronouns: 'anh/em', language: 'vi' });
+
+      // Chat session exists but is idle (no prompt yet)
+      const result = await gateway.handleMessage(USER_ID, 's');
+      // Falls through to prompt — empty text reply means it was forwarded
+      expect(result.type).toBe('text');
+      expect(result.content).toBe('');
+    });
+
+    it('"s" to busy chat session triggers stop', async () => {
+      const { pairing, gateway, sessionManager, userProfile } = buildStack();
+      doPairing(pairing, USER_ID);
+      userProfile.setProfile(USER_ID, { botName: 'Luna', botPersonality: 'cute', userName: 'Paul', userPronouns: 'anh/em', language: 'vi' });
+
+      // Create and busy the chat session
+      await gateway.handleMessage(USER_ID, 'hello chat');
+      const chatSession = sessionManager.getChatSession()!;
+      expect(chatSession).not.toBeNull();
+      // The chat session is already busy (we sent a prompt)
+
+      const result = await gateway.handleMessage(USER_ID, 's');
+      expect(result.type).toBe('text');
+      // handleStop resets the chat session when it is busy
+      expect(result.content).toContain('Chat session stopped.');
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // 10. Cost tracking
+  // -------------------------------------------------------------------------
+  describe('Cost tracking', () => {
+    it('/cost shows $0.0000 before any results arrive', async () => {
+      const { pairing, gateway } = buildStack();
+      doPairing(pairing, USER_ID);
+
+      const result = await gateway.handleMessage(USER_ID, '/cost');
+      expect(result.type).toBe('text');
+      expect(result.content).toContain('$0.0000');
+    });
+
+    it('/cost reflects accumulated cost after a result event', async () => {
+      const { pairing, gateway } = buildStack();
+      doPairing(pairing, USER_ID);
+      await gateway.handleMessage(USER_ID, '/new /tmp/project');
+
+      await gateway.handleMessage(USER_ID, 'do work');
+      lastProc.current.pushStdout(buildResultLine());
+
+      const result = await gateway.handleMessage(USER_ID, '/cost');
+      expect(result.type).toBe('text');
+      // buildResultLine uses total_cost_usd: 0.05
+      expect(result.content).toContain('$0.0500');
+      expect(result.content).toContain('1 turns');
+    });
+
+    it('/cost accumulates across multiple turns', async () => {
+      const { pairing, gateway } = buildStack();
+      doPairing(pairing, USER_ID);
+      await gateway.handleMessage(USER_ID, '/new /tmp/project');
+
+      // First turn
+      await gateway.handleMessage(USER_ID, 'first task');
+      lastProc.current.pushStdout(buildResultLine());
+
+      // Second turn (session is now idle again after result)
+      await gateway.handleMessage(USER_ID, 'second task');
+      lastProc.current.pushStdout(buildResultLine());
+
+      const result = await gateway.handleMessage(USER_ID, '/cost');
+      expect(result.type).toBe('text');
+      // Two turns × $0.05 = $0.10
+      expect(result.content).toContain('$0.1000');
+      expect(result.content).toContain('2 turns');
+    });
+
+    it('/cost includes per-session breakdown when a code session is active', async () => {
+      const { pairing, gateway } = buildStack();
+      doPairing(pairing, USER_ID);
+      await gateway.handleMessage(USER_ID, '/new /tmp/project');
+
+      await gateway.handleMessage(USER_ID, 'do work');
+      lastProc.current.pushStdout(buildResultLine());
+
+      const result = await gateway.handleMessage(USER_ID, '/cost');
+      expect(result.type).toBe('text');
+      expect(result.content).toContain('Session #1');
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // 11. Doctor command
+  // -------------------------------------------------------------------------
+  describe('Doctor command', () => {
+    it('/doctor returns a diagnostic report', async () => {
+      const { pairing, gateway } = buildStack();
+      doPairing(pairing, USER_ID);
+
+      const result = await gateway.handleMessage(USER_ID, '/doctor');
+      expect(result.type).toBe('text');
+      expect(result.content).toContain('TeleClaude Diagnostics');
+    });
+
+    it('/doctor includes Node.js version and platform', async () => {
+      const { pairing, gateway } = buildStack();
+      doPairing(pairing, USER_ID);
+
+      const result = await gateway.handleMessage(USER_ID, '/doctor');
+      expect(result.type).toBe('text');
+      expect(result.content).toContain('Node.js');
+      expect(result.content).toContain('Platform');
+    });
+
+    it('/doctor reports pairing status as paired', async () => {
+      const { pairing, gateway } = buildStack();
+      doPairing(pairing, USER_ID);
+
+      const result = await gateway.handleMessage(USER_ID, '/doctor');
+      expect(result.content).toContain('paired');
+    });
+
+    it('/doctor reports claude binary path from spawnSync', async () => {
+      const { pairing, gateway } = buildStack();
+      doPairing(pairing, USER_ID);
+
+      const result = await gateway.handleMessage(USER_ID, '/doctor');
+      // spawnSync mock returns stdout '/usr/bin/claude\n'
+      expect(result.content).toContain('Claude binary');
+      expect(result.content).toContain('/usr/bin/claude');
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // 12. Clear command
+  // -------------------------------------------------------------------------
+  describe('Clear command', () => {
+    it('/clear with active idle session sends /clear prompt to session', async () => {
+      const { pairing, gateway } = buildStack();
+      doPairing(pairing, USER_ID);
+      await gateway.handleMessage(USER_ID, '/new /tmp/project');
+
+      const proc = lastProc.current;
+      const result = await gateway.handleMessage(USER_ID, '/clear');
+
+      expect(result.type).toBe('text');
+      expect(result.content).toContain('Context cleared');
+      expect(proc.stdin.write).toHaveBeenCalledWith(
+        expect.stringContaining('/clear'),
+      );
+    });
+
+    it('/clear with no session and no chat session returns error', async () => {
+      const { pairing, gateway } = buildStack();
+      doPairing(pairing, USER_ID);
+
+      const result = await gateway.handleMessage(USER_ID, '/clear');
+      expect(result.type).toBe('error');
+      expect(result.content).toContain('No active session');
+    });
+
+    it('/clear with no code session but existing chat session resets chat', async () => {
+      const { pairing, gateway, sessionManager, userProfile } = buildStack();
+      doPairing(pairing, USER_ID);
+      userProfile.setProfile(USER_ID, { botName: 'Luna', botPersonality: 'cute', userName: 'Paul', userPronouns: 'anh/em', language: 'vi' });
+
+      // Create a chat session
+      await gateway.handleMessage(USER_ID, 'hello');
+      expect(sessionManager.getChatSession()).not.toBeNull();
+
+      const result = await gateway.handleMessage(USER_ID, '/clear');
+      expect(result.type).toBe('text');
+      expect(result.content).toContain('Chat session cleared');
+      expect(sessionManager.getChatSession()).toBeNull();
+    });
+
+    it('/clear with busy session returns error', async () => {
+      const { pairing, gateway } = buildStack();
+      doPairing(pairing, USER_ID);
+      await gateway.handleMessage(USER_ID, '/new /tmp/project');
+
+      // Put session into busy state
+      await gateway.handleMessage(USER_ID, 'do work');
+
+      const result = await gateway.handleMessage(USER_ID, '/clear');
+      expect(result.type).toBe('error');
+      expect(result.content).toContain('busy');
     });
   });
 });

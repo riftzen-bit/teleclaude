@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 const VALID_EFFORTS = new Set(['low', 'medium', 'high', 'max']);
+const MODEL_PATTERN = /^[a-z0-9][\w.:-]{0,63}$/i;
 
 interface AppSettings {
   model: string;
@@ -37,9 +38,8 @@ export class SettingsManager {
 
   setModel(model: string): void {
     const trimmed = typeof model === 'string' ? model.trim() : '';
-    if (!trimmed) {
-      throw new Error('Model name must be a non-empty string');
-    }
+    if (!trimmed) throw new Error('Model name cannot be empty');
+    if (!MODEL_PATTERN.test(trimmed)) throw new Error('Invalid model name format');
     this.model = trimmed;
     this.save();
   }
@@ -54,7 +54,6 @@ export class SettingsManager {
 
   private load(): void {
     try {
-      if (!fs.existsSync(this.filePath)) return;
       const raw = fs.readFileSync(this.filePath, 'utf-8');
       const parsed: AppSettings = JSON.parse(raw);
       if (parsed.model && typeof parsed.model === 'string') {
@@ -64,14 +63,21 @@ export class SettingsManager {
         this.effort = parsed.effort;
       }
     } catch (err) {
-      if (err instanceof SyntaxError) return; // corrupt JSON — use defaults
-      throw err; // surface real I/O errors
+      if (err instanceof SyntaxError || (err as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw err;
     }
   }
 
   private save(): void {
     fs.mkdirSync(this.dataDir, { recursive: true, mode: 0o700 });
     const data: AppSettings = { model: this.model, effort: this.effort };
-    fs.writeFileSync(this.filePath, JSON.stringify(data), { encoding: 'utf-8', mode: 0o600 });
+    const tmpPath = this.filePath + '.tmp';
+    fs.writeFileSync(tmpPath, JSON.stringify(data), { mode: 0o600 });
+    try {
+      fs.renameSync(tmpPath, this.filePath);
+    } catch (err) {
+      try { fs.unlinkSync(tmpPath); } catch { /* best-effort cleanup */ }
+      throw err;
+    }
   }
 }

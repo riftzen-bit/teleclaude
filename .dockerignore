@@ -1,0 +1,39 @@
+# Build output
+dist/
+
+# Dependencies (reinstalled in image)
+node_modules/
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# Tests
+tests/
+coverage/
+
+# Editor / OS artefacts
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Git
+.git/
+.gitignore
+.github/
+
+# Docs
+*.md
+docs/
+
+# Factory / scratch directories
+.factory/
+
+# Docker files themselves (not needed in build context)
+Dockerfile
+docker-compose.yml
+.dockerignore

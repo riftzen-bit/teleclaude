@@ -14,7 +14,6 @@ Commands:
   start    Start the TeleClaude bot
   pair     Generate a pairing code for Telegram
   unpair   Remove current pairing
-  status   Show bot status
   help     Show this help
 
 Usage:
@@ -25,8 +24,8 @@ Usage:
 }
 
 if (command === 'start') {
-  // Import and run main
-  import('../src/index.js');
+  // Direct import — src/index.ts self-invokes at module level, no default export
+  await import('../src/index.js');
 } else if (command === 'pair') {
   const { dataDir, pairingTTL } = loadSecuritySettings();
   const pairing = new PairingManager(dataDir, pairingTTL);

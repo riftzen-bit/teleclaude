@@ -1,7 +1,7 @@
 // src/gateway/pairing.ts
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 
 interface PendingPairing {
   code: string;
@@ -12,6 +12,9 @@ interface PairedUser {
   telegramUserId: number;
   pairedAt: number;
 }
+
+const SECURE_DIR_MODE = 0o700;
+const SECURE_FILE_MODE = 0o600;
 
 export class PairingManager {
   private dataDir: string;
@@ -28,8 +31,11 @@ export class PairingManager {
   }
 
   private loadPairedUser(): void {
+    this.hardenPath(this.dataDir, SECURE_DIR_MODE);
+    const pairedPath = path.join(this.dataDir, 'paired.json');
+    this.hardenPath(pairedPath, SECURE_FILE_MODE);
     try {
-      const content = fs.readFileSync(path.join(this.dataDir, 'paired.json'), 'utf-8');
+      const content = fs.readFileSync(pairedPath, 'utf-8');
       const data: PairedUser = JSON.parse(content);
       this.pairedUserId = data.telegramUserId;
     } catch {
@@ -50,11 +56,13 @@ export class PairingManager {
     };
 
     this.ensureDataDir();
+    const pendingPath = path.join(this.dataDir, 'pending-pairing.json');
     fs.writeFileSync(
-      path.join(this.dataDir, 'pending-pairing.json'),
+      pendingPath,
       JSON.stringify(pending),
-      'utf-8',
+      { encoding: 'utf-8', mode: SECURE_FILE_MODE },
     );
+    this.hardenPath(pendingPath, SECURE_FILE_MODE);
 
     return this.currentCode;
   }
@@ -72,7 +80,9 @@ export class PairingManager {
       const pending: PendingPairing = JSON.parse(raw);
 
       if (Date.now() > pending.expiresAt) return false;
-      if (code.toUpperCase() !== pending.code) return false;
+      const a = Buffer.from(code.toUpperCase());
+      const b = Buffer.from(pending.code);
+      if (a.length !== b.length || !timingSafeEqual(a, b)) return false;
 
       // Success - save pairing
       const paired: PairedUser = {
@@ -80,14 +90,16 @@ export class PairingManager {
         pairedAt: Date.now(),
       };
 
+      const pairedPath = path.join(this.dataDir, 'paired.json');
       fs.writeFileSync(
-        path.join(this.dataDir, 'paired.json'),
+        pairedPath,
         JSON.stringify(paired),
-        'utf-8',
+        { encoding: 'utf-8', mode: SECURE_FILE_MODE },
       );
+      this.hardenPath(pairedPath, SECURE_FILE_MODE);
 
       // Clean up pending
-      try { fs.unlinkSync(pendingPath); } catch {}
+      this.clearPendingPairing();
 
       this.pairedUserId = telegramUserId;
       return true;
@@ -101,14 +113,29 @@ export class PairingManager {
   }
 
   unpair(): void {
+    this.clearPendingPairing();
     try {
       fs.unlinkSync(path.join(this.dataDir, 'paired.json'));
     } catch {}
     this.pairedUserId = null;
   }
 
+  private clearPendingPairing(): void {
+    this.currentCode = null;
+    try {
+      fs.unlinkSync(path.join(this.dataDir, 'pending-pairing.json'));
+    } catch {}
+  }
+
   private checkRateLimit(userId: number): void {
     const now = Date.now();
+
+    for (const [trackedUserId, trackedEntry] of this.attempts.entries()) {
+      if (now > trackedEntry.resetAt) {
+        this.attempts.delete(trackedUserId);
+      }
+    }
+
     const entry = this.attempts.get(userId);
 
     if (!entry || now > entry.resetAt) {
@@ -124,7 +151,16 @@ export class PairingManager {
 
   private ensureDataDir(): void {
     if (!fs.existsSync(this.dataDir)) {
-      fs.mkdirSync(this.dataDir, { recursive: true });
+      fs.mkdirSync(this.dataDir, { recursive: true, mode: SECURE_DIR_MODE });
+    }
+    this.hardenPath(this.dataDir, SECURE_DIR_MODE);
+  }
+
+  private hardenPath(targetPath: string, mode: number): void {
+    try {
+      fs.chmodSync(targetPath, mode);
+    } catch {
+      // Ignore missing paths and unsupported chmod environments.
     }
   }
 }

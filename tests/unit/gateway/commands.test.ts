@@ -28,6 +28,11 @@ describe('parseCommand', () => {
     expect(cmd).toEqual({ command: 'pair', args: ['A7X9K2'] });
   });
 
+  it('should parse commands with bot username suffix', () => {
+    const cmd = parseCommand('/new@teleclaude_bot /tmp/project');
+    expect(cmd).toEqual({ command: 'new', args: ['/tmp/project'] });
+  });
+
   it('should parse /kill with id', () => {
     const cmd = parseCommand('/kill 3');
     expect(cmd).toEqual({ command: 'kill', args: ['3'] });
@@ -46,6 +51,11 @@ describe('parseCommand', () => {
   it('should handle commands with extra whitespace', () => {
     const cmd = parseCommand('/new   ~/Projects/myapp  ');
     expect(cmd).toEqual({ command: 'new', args: ['~/Projects/myapp'] });
+  });
+
+  it('should preserve repeated spaces in /new paths', () => {
+    const cmd = parseCommand('/new /tmp/my  project');
+    expect(cmd).toEqual({ command: 'new', args: ['/tmp/my  project'] });
   });
 
   it('should recognize all valid commands', () => {

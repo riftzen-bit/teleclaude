@@ -6,7 +6,12 @@ export function createLogger(level?: string) {
     transport: process.stdout.isTTY
       ? { target: 'pino-pretty', options: { colorize: true } }
       : undefined,
-    redact: ['botToken', 'pairingCode', 'token'],
+    redact: [
+      'botToken', '*.botToken', '*.*.botToken',
+      'pairingCode', '*.pairingCode', '*.*.pairingCode',
+      'token', '*.token', '*.*.token',
+      'secretToken', '*.secretToken', '*.*.secretToken',
+    ],
   });
 }
 

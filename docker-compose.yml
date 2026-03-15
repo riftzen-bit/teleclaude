@@ -1,0 +1,16 @@
+services:
+  teleclaude:
+    build: .
+    init: true
+    environment:
+      - TELECLAUDE_BOOTSTRAPPED=1
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - CLAUDE_MODEL=${CLAUDE_MODEL:-claude-sonnet-4-20250514}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+      - teleclaude-data:/home/teleclaude/.teleclaude
+    restart: unless-stopped
+
+volumes:
+  teleclaude-data:

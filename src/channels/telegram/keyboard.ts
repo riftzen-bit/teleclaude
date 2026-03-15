@@ -12,7 +12,8 @@ export function buildPermissionKeyboard(sessionId: string, toolId: string): Inli
   return {
     inline_keyboard: [
       [
-        { text: '✅ Allow', callback_data: `perm${SEP}${sessionId}${SEP}${toolId}${SEP}allow` },
+        { text: '✅ Allow Once', callback_data: `perm${SEP}${sessionId}${SEP}${toolId}${SEP}allow` },
+        { text: '⭐ Allow Always', callback_data: `perm${SEP}${sessionId}${SEP}${toolId}${SEP}allow-always` },
         { text: '❌ Deny', callback_data: `perm${SEP}${sessionId}${SEP}${toolId}${SEP}deny` },
       ],
     ],
@@ -22,7 +23,7 @@ export function buildPermissionKeyboard(sessionId: string, toolId: string): Inli
 export interface CallbackData {
   sessionId: string;
   toolId: string;
-  action: 'allow' | 'deny';
+  action: 'allow' | 'allow-always' | 'deny';
 }
 
 export function parseCallbackData(data: string): CallbackData | null {
@@ -36,7 +37,7 @@ export function parseCallbackData(data: string): CallbackData | null {
   const lastSep = data.lastIndexOf(SEP);
   if (lastSep === firstSep) return null;
   const action = data.slice(lastSep + 1);
-  if (action !== 'allow' && action !== 'deny') return null;
+  if (action !== 'allow' && action !== 'allow-always' && action !== 'deny') return null;
 
   const middle = data.slice(firstSep + 1, lastSep);
   const midSep = middle.indexOf(SEP);

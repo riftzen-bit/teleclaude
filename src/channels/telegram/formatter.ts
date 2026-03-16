@@ -8,12 +8,11 @@ const TELEGRAM_MAX_LENGTH = 4096;
 // File extensions that should be wrapped in <code> to prevent auto-linking
 const FILE_EXTENSION_RE = /\b([\w./~-]+\.(?:ts|tsx|js|jsx|mjs|cjs|json|md|txt|py|go|rs|rb|java|c|cpp|h|hpp|sh|bash|zsh|fish|yaml|yml|toml|env|lock|css|scss|sass|html|htm|svg|png|jpg|jpeg|gif|ico|wasm|sql|graphql|proto|tf|hcl))\b/g;
 
+const HTML_ESCAPE_RE = /[&<>"]/g;
+const HTML_ESCAPE_MAP: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
+
 function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+  return text.replace(HTML_ESCAPE_RE, (ch) => HTML_ESCAPE_MAP[ch]);
 }
 
 export class TelegramFormatter {
@@ -126,10 +125,14 @@ export class TelegramFormatter {
         // ~~strikethrough~~
         result += `<s>${this.convertSpans(match[11]!)}</s>`;
       } else if (match[12] !== undefined) {
-        // [text](url)
+        // [text](url) — only allow safe URL schemes
         const linkText = escapeHtml(match[13]!);
-        const url = escapeHtml(match[14]!);
-        result += `<a href="${url}">${linkText}</a>`;
+        const rawUrl = match[14]!;
+        if (/^https?:\/\//i.test(rawUrl)) {
+          result += `<a href="${escapeHtml(rawUrl)}">${linkText}</a>`;
+        } else {
+          result += `${linkText} (${escapeHtml(rawUrl)})`;
+        }
       }
 
       lastIndex = matchStart + match[0].length;
@@ -276,36 +279,40 @@ export class TelegramFormatter {
   /** Splits text on code blocks for formatText processing. */
   private splitOnCodeBlocks(text: string): Array<{ isCode: true; fence: string; text: string } | { isCode: false; text: string }> {
     const parts: Array<{ isCode: true; fence: string; text: string } | { isCode: false; text: string }> = [];
-    let remaining = text;
+    let pos = 0;
 
-    while (remaining.length > 0) {
-      const fenceMatch = remaining.match(/```(\w*)/);
-      if (!fenceMatch || fenceMatch.index === undefined) {
-        parts.push({ isCode: false, text: remaining });
+    while (pos < text.length) {
+      const fenceStart = text.indexOf('```', pos);
+      if (fenceStart === -1) {
+        parts.push({ isCode: false, text: text.slice(pos) });
         break;
       }
 
-      if (fenceMatch.index > 0) {
-        parts.push({ isCode: false, text: remaining.slice(0, fenceMatch.index) });
+      if (fenceStart > pos) {
+        parts.push({ isCode: false, text: text.slice(pos, fenceStart) });
       }
 
-      const fenceLine = fenceMatch[0]; // e.g. ```typescript
-      const afterFence = remaining.indexOf('\n', fenceMatch.index);
-      const contentStart = afterFence === -1 ? fenceMatch.index + fenceLine.length : afterFence + 1;
+      // Extract language specifier after ```
+      let fenceEnd = fenceStart + 3;
+      while (fenceEnd < text.length && /\w/.test(text[fenceEnd])) fenceEnd++;
+      const fenceLine = text.slice(fenceStart, fenceEnd);
 
-      const closingMatch = remaining.slice(contentStart).search(/\n```/);
-      const closeIndex = closingMatch === -1 ? -1 : contentStart + closingMatch + 1;
-      if (closeIndex === -1) {
+      const afterFence = text.indexOf('\n', fenceStart);
+      const contentStart = afterFence === -1 ? fenceEnd : afterFence + 1;
+
+      const closingFence = text.indexOf('\n```', contentStart);
+      if (closingFence === -1) {
         // Unclosed — treat rest as plain text
-        parts.push({ isCode: false, text: remaining.slice(fenceMatch.index) });
+        parts.push({ isCode: false, text: text.slice(fenceStart) });
         break;
       }
 
+      const closeIndex = closingFence + 1;
       // Trim trailing newline before closing fence
-      const rawContent = remaining.slice(contentStart, closeIndex);
+      const rawContent = text.slice(contentStart, closeIndex);
       const content = rawContent.endsWith('\n') ? rawContent.slice(0, -1) : rawContent;
       parts.push({ isCode: true, fence: fenceLine, text: content });
-      remaining = remaining.slice(closeIndex + 3);
+      pos = closeIndex + 3;
     }
 
     return parts;
@@ -320,16 +327,13 @@ export class TelegramFormatter {
 
   /** Finds a safe character position to break that is not inside an HTML tag. */
   private findSafeBreak(text: string, limit: number): number {
-    let pos = Math.min(limit, text.length);
-    // Walk back until we're not inside a tag
-    while (pos > 0) {
-      const sub = text.slice(0, pos);
-      const lastOpen = sub.lastIndexOf('<');
-      const lastClose = sub.lastIndexOf('>');
-      if (lastOpen <= lastClose) return pos; // not inside a tag
-      pos--;
-    }
-    return limit;
+    const pos = Math.min(limit, text.length);
+    // Check if we're inside a tag by scanning backwards for < or >
+    const lastOpen = text.lastIndexOf('<', pos - 1);
+    const lastClose = text.lastIndexOf('>', pos - 1);
+    if (lastOpen <= lastClose) return pos; // not inside a tag
+    // Inside a tag — break before the opening <
+    return lastOpen > 0 ? lastOpen : limit;
   }
 
   /** Extracts the opening <pre><code ...> tag from a block starting with <pre>. */

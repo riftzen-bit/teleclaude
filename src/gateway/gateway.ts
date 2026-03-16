@@ -398,11 +398,18 @@ export class Gateway {
     const memoriesDir = nodePath.resolve(this.getDataDir(), 'memories');
     if (args[0] === 'clear') {
       try {
-        const files = fs.readdirSync(memoriesDir);
-        for (const f of files) {
-          fs.unlinkSync(nodePath.join(memoriesDir, f));
+        const entries = fs.readdirSync(memoriesDir);
+        let cleared = 0;
+        for (const f of entries) {
+          const fullPath = nodePath.join(memoriesDir, f);
+          try {
+            if (fs.statSync(fullPath).isFile()) {
+              fs.unlinkSync(fullPath);
+              cleared++;
+            }
+          } catch { /* skip entries that can't be stat'd or deleted */ }
         }
-        return { type: 'text', sessionId: 0, content: `Cleared ${files.length} memory file(s).` };
+        return { type: 'text', sessionId: 0, content: `Cleared ${cleared} memory file(s).` };
       } catch {
         return { type: 'text', sessionId: 0, content: 'No memories directory found.' };
       }
@@ -496,7 +503,10 @@ export class Gateway {
       return { type: 'error', sessionId: 0, content: 'Invalid UUID format. Expected: /resume xxxxxxxx-xxxx-4xxx-xxxx-xxxxxxxxxxxx' };
     }
     try {
+      // Reset first — createChatSession replaces the chat session internally
       this.sessionManager.resetChatSession();
+    } catch { /* ignore — may not have an active chat session */ }
+    try {
       const session = this.sessionManager.createChatSession(undefined, uuid);
       return { type: 'text', sessionId: session.id, content: `Resuming session ${uuid}...` };
     } catch (err: unknown) {
@@ -533,7 +543,7 @@ export class Gateway {
     }
     lines.push(`Data directory: ${dataDirStatus}`);
 
-    const memoryDir = nodePath.join(dataDir, 'memory');
+    const memoryDir = nodePath.join(dataDir, 'memories');
     let memoryDirStatus: string;
     try {
       const stat = fs.statSync(memoryDir);

@@ -174,7 +174,7 @@ export class SessionManager extends EventEmitter implements ISessionManager {
       model: this.options.getModel(),
       permissionMode: this.options.permissionMode ?? 'default',
       systemPrompt: effectivePrompt,
-      extraArgs: this.options.getEffortArgs(),
+      extraArgs: [...(this.options.extraArgs ?? []), ...this.options.getEffortArgs()],
       sessionId: resumeSessionId,
     });
 
@@ -231,9 +231,9 @@ export class SessionManager extends EventEmitter implements ISessionManager {
     const session = this.sessions.get(id);
     if (!session) throw new Error(`Session ${id} not found`);
 
-    session.kill();
-    this.emit('exit', { sessionId: id, data: null });
-    session.removeAllListeners();
+    // Clean up state maps before killing — the once('exit') listener
+    // registered in createSession guards against double-cleanup via
+    // the `sessions.get(id) !== session` check.
     this.sessions.delete(id);
     this.sessionLastActivity.delete(id);
     this.sessionCosts.delete(id);
@@ -243,6 +243,10 @@ export class SessionManager extends EventEmitter implements ISessionManager {
       const remaining = [...this.sessions.keys()];
       this.activeSessionId = remaining.length > 0 ? remaining[0] : null;
     }
+
+    session.removeAllListeners();
+    session.kill();
+    this.emit('exit', { sessionId: id, data: null });
   }
 
   listSessions(): SessionInfo[] {
@@ -380,7 +384,9 @@ export class SessionManager extends EventEmitter implements ISessionManager {
     for (const [id, lastActivity] of Array.from(this.sessionLastActivity)) {
       if (now - lastActivity > maxIdleMs) {
         const idleMs = now - lastActivity;
-        this.killSession(id);
+        try {
+          this.killSession(id);
+        } catch { continue; }
         this.emit('session-auto-cleaned', { sessionId: id, idleMs });
       }
     }

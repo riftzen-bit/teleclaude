@@ -23,22 +23,32 @@ export class StreamParser extends EventEmitter {
       this.buffer = '';
       return;
     }
-    const lines = this.buffer.split('\n');
-    // Keep the last incomplete line in the buffer
-    this.buffer = lines.pop() ?? '';
 
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
+    // Process complete lines without allocating a full split array
+    let start = 0;
+    let newlineIdx = this.buffer.indexOf('\n', start);
+    if (newlineIdx === -1) return; // no complete line yet
 
-      try {
-        const event = JSON.parse(trimmed) as ClaudeStreamEvent;
-        if (this.shouldFilter(event)) continue;
-        this.emit('event', event);
-      } catch (err) {
-        this.emit('error', new Error(`Failed to parse stream line: ${trimmed.slice(0, 100)}`));
+    while (newlineIdx !== -1) {
+      const line = this.buffer.slice(start, newlineIdx).trim();
+      start = newlineIdx + 1;
+
+      if (line) {
+        try {
+          const event = JSON.parse(line) as ClaudeStreamEvent;
+          if (!this.shouldFilter(event)) {
+            this.emit('event', event);
+          }
+        } catch {
+          this.emit('error', new Error(`Failed to parse stream line: ${line.slice(0, 100)}`));
+        }
       }
+
+      newlineIdx = this.buffer.indexOf('\n', start);
     }
+
+    // Keep the remaining incomplete line in the buffer
+    this.buffer = this.buffer.slice(start);
   }
 
   private shouldFilter(event: ClaudeStreamEvent): boolean {

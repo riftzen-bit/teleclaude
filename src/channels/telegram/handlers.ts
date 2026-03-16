@@ -478,7 +478,7 @@ export function setupHandlers(
   });
 
   sessionManager.on('crashed', ({ sessionId }: { sessionId: number; data: unknown }) => {
-    if (!state.activeChatId) return;  // crash notifications always delivered regardless of active session
+    if (!state.activeChatId) return;
     logger.debug({ sessionId }, 'Session crashed');
 
     clearStillWorkingTimer();
@@ -576,9 +576,10 @@ export function setupHandlers(
     if (!request?.id || !request?.tool) return;
 
     const toolName = request.tool.name ?? '';
-    const commandPattern = typeof request.tool.input?.command === 'string'
+    const rawPattern = typeof request.tool.input?.command === 'string'
       ? request.tool.input.command
       : JSON.stringify(request.tool.input ?? {});
+    const commandPattern = rawPattern.slice(0, 512);
 
     // Check cache: if previously "allow always", auto-approve silently
     approvalCache.pruneExpired();

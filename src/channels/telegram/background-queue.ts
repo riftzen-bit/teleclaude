@@ -57,6 +57,8 @@ export class BackgroundQueueManager {
     const existingFlush = this.backgroundFlushInFlight.get(sessionId);
     if (existingFlush) {
       await existingFlush;
+      // Re-check after await: another flush may have been set while we waited
+      if (this.backgroundFlushInFlight.has(sessionId)) return;
     }
 
     const activeChatId = this.getActiveChatId();

@@ -1,6 +1,6 @@
 // src/channels/telegram/webhook.ts
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type { Bot } from 'grammy';
 import type { Logger } from '../../logger.js';
 
@@ -27,11 +27,14 @@ export async function startWebhookServer(
 
     if (secretToken !== undefined) {
       const header = req.headers['x-telegram-bot-api-secret-token'];
-      if (
-        typeof header !== 'string' ||
-        header.length !== secretToken.length ||
-        !timingSafeEqual(Buffer.from(header), Buffer.from(secretToken))
-      ) {
+      if (typeof header !== 'string') {
+        res.writeHead(403).end();
+        return;
+      }
+      // Hash both to fixed length before comparing — avoids leaking token length via timing
+      const hashA = createHash('sha256').update(header).digest();
+      const hashB = createHash('sha256').update(secretToken).digest();
+      if (!timingSafeEqual(hashA, hashB)) {
         res.writeHead(403).end();
         return;
       }

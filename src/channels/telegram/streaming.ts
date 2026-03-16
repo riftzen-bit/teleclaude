@@ -175,6 +175,8 @@ export class StreamingController {
     // Serialise: wait for any in-flight flush before starting another
     if (this.flushInFlight !== null) {
       await this.flushInFlight;
+      // Re-check after await: another flush may have been set while we waited
+      if (this.flushInFlight !== null) return;
     }
 
     const activeChatId = this.getActiveChatId();
@@ -198,6 +200,7 @@ export class StreamingController {
       }
     })();
 
+    // Set synchronously BEFORE any await to prevent concurrent entry
     this.flushInFlight = pendingFlush;
     try {
       await pendingFlush;

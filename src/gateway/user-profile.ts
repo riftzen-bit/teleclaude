@@ -154,6 +154,7 @@ export class UserProfileManager {
       const match = file.match(/^profile-(\d+)\.json$/);
       if (!match) continue;
       const userId = parseInt(match[1], 10);
+      if (!Number.isSafeInteger(userId) || userId <= 0) continue;
       try {
         const raw = fs.readFileSync(path.join(this.dataDir, file), 'utf-8');
         const parsed = JSON.parse(raw);

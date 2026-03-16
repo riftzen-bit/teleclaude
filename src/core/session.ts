@@ -113,9 +113,15 @@ export class Session extends EventEmitter {
       stdio: ['pipe', 'pipe', 'pipe'],
     });
 
-    this.process.on('error', (err) => {
+    this.process.on('error', () => {
+      // Guard: if exit already fired (process is null), skip
+      if (!this.process) return;
       this._state = SessionState.Crashed;
+      this.clearPermissionState();
+      this.clearPromptTimeoutTimer();
+      this.process = null;
       this.emit('crashed', -1);
+      this.emit('exit', -1, null);
     });
 
     this.process.stdout?.on('data', (data: Buffer) => {
@@ -131,6 +137,8 @@ export class Session extends EventEmitter {
     });
 
     this.process.on('exit', (code, signal) => {
+      // Guard: if error handler already cleaned up, skip
+      if (!this.process) return;
       this.clearPermissionState();
       this.clearPromptTimeoutTimer();
       this.process = null;

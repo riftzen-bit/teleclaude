@@ -60,7 +60,7 @@ export class ApprovalCache {
   }
 
   private makeKey(toolName: string, commandPattern: string): string {
-    return `${toolName}:${commandPattern}`;
+    return JSON.stringify([toolName, commandPattern]);
   }
 
   set(toolName: string, commandPattern: string, allowed: boolean): void {

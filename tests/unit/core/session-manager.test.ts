@@ -204,7 +204,7 @@ describe('SessionManager', () => {
     expect((session as any).extraArgs).toEqual(['--verbose', '--effort', 'high']);
   });
 
-  it('should pass only effort args to chat sessions (no config extraArgs)', () => {
+  it('should pass extraArgs and effort args to chat sessions', () => {
     const mgr = new SessionManager({
       maxSessions: 3,
       getModel: () => 'sonnet',
@@ -212,7 +212,7 @@ describe('SessionManager', () => {
       extraArgs: ['--verbose'],
     });
     const chat = mgr.createChatSession();
-    expect((chat as any).extraArgs).toEqual(['--effort', 'max']);
+    expect((chat as any).extraArgs).toEqual(['--verbose', '--effort', 'max']);
   });
 
   describe('Cost Tracking', () => {
